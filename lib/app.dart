@@ -23,7 +23,10 @@ class MonoFxApp extends ConsumerWidget {
       builder: (context, child) {
         final mq = MediaQuery.of(context);
         return MediaQuery(
-          data: mq.copyWith(textScaler: TextScaler.linear(app.settings.fontZoom)),
+          data: mq.copyWith(
+            textScaler: TextScaler.linear(app.settings.fontZoom),
+            disableAnimations: app.settings.reduceMotion,
+          ),
           child: child ?? const SizedBox.shrink(),
         );
       },
