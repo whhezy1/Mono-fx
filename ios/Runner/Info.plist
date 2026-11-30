@@ -45,6 +45,10 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>MONO FX uses the microphone for voice amount input.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>MONO FX uses speech recognition to enter amounts by voice.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

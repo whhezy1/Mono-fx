@@ -7,6 +7,7 @@ import '../../core/money/money.dart';
 import '../../state/app_controller.dart';
 import '../../theme/mono_theme.dart';
 import '../../widgets/chart/trend_chart.dart';
+import '../../core/speech/speech_service.dart';
 import '../../widgets/keypad/keypad.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -85,14 +86,25 @@ class HomeScreen extends ConsumerWidget {
               const SizedBox(height: 12),
               _watchlist(context, ref),
               const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
+              Row(children: [
+                TextButton.icon(
+                  onPressed: () async {
+                    await SpeechInputService.instance.listen(onResult: (text) {
+                      final cleaned = text.replaceAll(RegExp(r'[^0-9.,]'), '').replaceAll(',', '.');
+                      if (cleaned.isNotEmpty) ctrl.setRaw(cleaned);
+                    });
+                    ctrl.toast('LISTENING…');
+                  },
+                  icon: Icon(Icons.mic_none, size: 16, color: t.z500),
+                  label: Text('VOICE', style: mono.labelSmall?.copyWith(color: t.z500, fontSize: 10, letterSpacing: 1.2)),
+                ),
+                const Spacer(),
+                TextButton.icon(
                   onPressed: () => ctrl.setPadOpen(!app.padOpen),
                   icon: Icon(app.padOpen ? Icons.keyboard_hide_outlined : Icons.keyboard_outlined, size: 16, color: t.z500),
                   label: Text(app.padOpen ? 'HIDE KEYPAD' : 'SHOW KEYPAD', style: mono.labelSmall?.copyWith(color: t.z500, fontSize: 10, letterSpacing: 1.2)),
                 ),
-              ),
+              ]),
             ],
           ),
         ),

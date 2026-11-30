@@ -17,6 +17,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/auth/auth.dart';
 import '../core/constants/currency_data.dart';
 import '../core/ledger/ledger.dart';
+import '../core/notifications/notification_service.dart';
+import '../core/speech/tts_service.dart';
 import '../core/models/alert.dart';
 import '../core/models/auth_user.dart';
 import '../core/models/conversion_entry.dart';
@@ -212,6 +214,9 @@ class AppController extends StateNotifier<AppState> {
     _restoreAuth();
     _listenConnectivity();
     _initDeepLinks();
+    await NotificationService.instance.init();
+    await NotificationService.instance.requestPermission();
+    await TtsService.instance.init();
     final padOpen = _prefs?.getBool(StorageKeys.padOpen);
     if (padOpen != null) state = state.copyWith(padOpen: padOpen);
     await refreshRates();
@@ -739,7 +744,12 @@ class AppController extends StateNotifier<AppState> {
     final next = [entry, ...state.history].take(100).toList();
     state = state.copyWith(history: next);
     _saveUserKey('history', jsonEncode(next.map((e) => e.toJson()).toList()));
+    if (state.settings.speakResults) {
+      TtsService.instance.speak('${formatValue(amountOf(state.raw), state.from)} ${state.from} equals ${formatValue(state.result, state.to)} ${state.to}');
+    }
   }
+
+  Future<void> speakText(String text) => TtsService.instance.speak(text);
 
   void restoreHistoryEntry(ConversionEntry e) {
     state = state.copyWith(from: e.from, to: e.to, raw: e.raw, view: AppView.home);
@@ -950,7 +960,13 @@ class AppController extends StateNotifier<AppState> {
       final r = crossRate(state.rates, a.from, a.to);
       if (r == null) return a;
       final hit = a.dir == AlertDirection.above ? r >= a.target : r <= a.target;
-      if (hit) { changed = true; toast('ALERT HIT: ${a.from}/${a.to} ${a.dir.name.toUpperCase()} ${formatRate(a.target)}'); return a.copyWith(done: true); }
+      if (hit) {
+        changed = true;
+        final msg = 'ALERT HIT: ${a.from}/${a.to} ${a.dir.name.toUpperCase()} ${formatRate(a.target)}';
+        toast(msg);
+        NotificationService.instance.showAlert(title: 'MONO FX Alert', body: msg);
+        return a.copyWith(done: true);
+      }
       return a;
     }).toList();
     if (changed) {
