@@ -2,11 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:app_links/app_links.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -196,6 +200,8 @@ class AppController extends StateNotifier<AppState> {
   SharedPreferences? _prefs;
   final _auth = AuthStore();
   StreamSubscription<List<ConnectivityResult>>? _connSub;
+  StreamSubscription<Uri>? _linkSub;
+  final _appLinks = AppLinks();
   Timer? _logTimer;
   Timer? _revealTimer;
   bool _touched = false;
@@ -205,6 +211,7 @@ class AppController extends StateNotifier<AppState> {
     _loadTheme();
     _restoreAuth();
     _listenConnectivity();
+    _initDeepLinks();
     final padOpen = _prefs?.getBool(StorageKeys.padOpen);
     if (padOpen != null) state = state.copyWith(padOpen: padOpen);
     await refreshRates();
@@ -270,6 +277,29 @@ class AppController extends StateNotifier<AppState> {
         refreshAssets();
       }
     });
+  }
+
+  Future<void> _initDeepLinks() async {
+    try {
+      final initial = await _appLinks.getInitialLink();
+      if (initial != null) _handleDeepLink(initial);
+    } catch (_) {}
+    _linkSub = _appLinks.uriLinkStream.listen(_handleDeepLink, onError: (_) {});
+  }
+
+  void _handleDeepLink(Uri uri) {
+    if (uri.scheme != 'monofx') return;
+    if (uri.host == 'convert') {
+      final from = uri.queryParameters['from']?.toUpperCase();
+      final to = uri.queryParameters['to']?.toUpperCase();
+      final amount = uri.queryParameters['amount'];
+      if (from != null && from.isNotEmpty) state = state.copyWith(from: from);
+      if (to != null && to.isNotEmpty) state = state.copyWith(to: to);
+      if (amount != null && amount.isNotEmpty) state = state.copyWith(raw: amount);
+      state = state.copyWith(view: AppView.home);
+      fetchChart();
+      toast('OPENED FROM LINK');
+    }
   }
 
   Future<void> refreshRates({bool force = false}) async {
@@ -738,6 +768,25 @@ class AppController extends StateNotifier<AppState> {
     await SharePlus.instance.share(ShareParams(text: text, subject: 'MONO FX Receipt ${entryRef(e)}'));
   }
 
+  Future<void> exportReceiptPdf(ConversionEntry e) async {
+    final text = receiptText(e, state.user);
+    final doc = pw.Document();
+    final font = pw.Font.courier();
+    final bold = pw.Font.courierBold();
+    doc.addPage(pw.Page(
+      margin: const pw.EdgeInsets.all(32),
+      build: (_) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        pw.Text('MONO FX RECEIPT ${entryRef(e)}', style: pw.TextStyle(font: bold, fontSize: 14)),
+        pw.SizedBox(height: 12),
+        pw.Container(height: 1, color: PdfColors.black),
+        pw.SizedBox(height: 12),
+        pw.Text(text, style: pw.TextStyle(font: font, fontSize: 10, lineSpacing: 2)),
+      ]),
+    ));
+    final bytes = await doc.save();
+    await Printing.sharePdf(bytes: bytes, filename: 'monofx-receipt-${entryRef(e)}.pdf');
+  }
+
   Future<void> exportHistoryCsv() async {
     if (state.history.isEmpty) { toast('NO HISTORY TO EXPORT'); return; }
     final csv = buildCsv(state.history);
@@ -949,6 +998,7 @@ class AppController extends StateNotifier<AppState> {
   @override
   void dispose() {
     _connSub?.cancel();
+    _linkSub?.cancel();
     _logTimer?.cancel();
     _revealTimer?.cancel();
     super.dispose();

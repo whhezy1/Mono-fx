@@ -53,6 +53,8 @@ class ReceiptSheet extends ConsumerWidget {
             Row(children: [
               Expanded(child: _btn(context, 'COPY', () async { await Clipboard.setData(ClipboardData(text: text)); ctrl.toast('RECEIPT COPIED'); })),
               const SizedBox(width: 10),
+              Expanded(child: _btn(context, 'PDF', () { ctrl.exportReceiptPdf(entry); })),
+              const SizedBox(width: 10),
               Expanded(child: _btn(context, 'SHARE', () { ctrl.shareReceipt(entry); })),
             ]),
           ],

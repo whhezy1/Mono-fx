@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -148,8 +151,15 @@ class SettingsScreen extends ConsumerWidget {
     final raw = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
       backgroundColor: t.bg,
       title: Text('IMPORT JSON', style: TextStyle(color: t.fg, fontSize: 14)),
-      content: TextField(controller: c, maxLines: 8, style: TextStyle(color: t.fg, fontSize: 12), decoration: const InputDecoration(hintText: 'Paste exported JSON here')),
+      content: TextField(controller: c, maxLines: 8, style: TextStyle(color: t.fg, fontSize: 12), decoration: const InputDecoration(hintText: 'Paste exported JSON or pick a file')),
       actions: [
+        TextButton(onPressed: () async {
+          try {
+            final res = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
+            final bytes = res?.files.single.bytes;
+            if (bytes != null) c.text = utf8.decode(bytes, allowMalformed: true);
+          } catch (_) {}
+        }, child: Text('FILE', style: TextStyle(color: t.z400))),
         TextButton(onPressed: () async { final d = await Clipboard.getData('text/plain'); if (d?.text != null) c.text = d!.text!; }, child: Text('PASTE', style: TextStyle(color: t.z400))),
         TextButton(onPressed: () => Navigator.pop(ctx), child: Text('CANCEL', style: TextStyle(color: t.z500))),
         TextButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: Text('IMPORT', style: TextStyle(color: t.fg))),
