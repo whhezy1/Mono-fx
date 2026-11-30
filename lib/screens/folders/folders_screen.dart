@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/money/money.dart';
 import '../../state/app_controller.dart';
 import '../../theme/mono_theme.dart';
 
@@ -25,18 +26,29 @@ class FoldersScreen extends ConsumerWidget {
         if (app.folders.isEmpty)
           Padding(padding: const EdgeInsets.only(top: 40), child: Center(child: Text('NO FOLDERS', style: mono.labelSmall?.copyWith(color: t.z600, fontSize: 10, letterSpacing: 1.8)))),
         for (final f in app.folders)
-          Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: t.panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: t.line)),
-            child: Row(children: [
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(f.name, style: TextStyle(color: t.fg, fontWeight: FontWeight.w600)),
-                Text('${f.entryIds.length} entries · ${f.currency}${f.budget > 0 ? ' · budget ${f.budget.toStringAsFixed(0)}' : ''}', style: mono.labelSmall?.copyWith(color: t.z500, fontSize: 10)),
-              ])),
-              IconButton(onPressed: () => ctrl.deleteFolder(f.id), icon: Icon(Icons.close, color: t.z500, size: 18)),
-            ]),
-          ),
+          Builder(builder: (_) {
+            final spent = ctrl.folderSpent(f);
+            final hasBudget = f.budget > 0;
+            final pct = hasBudget ? (spent / f.budget).clamp(0.0, 1.0) : 0.0;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: t.panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: t.line)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(f.name, style: TextStyle(color: t.fg, fontWeight: FontWeight.w600)),
+                    Text('${f.entryIds.length} entries · ${formatValue(spent, f.currency)} ${f.currency}${hasBudget ? ' / ${formatValue(f.budget, f.currency)}' : ''}', style: mono.labelSmall?.copyWith(color: t.z500, fontSize: 10)),
+                  ])),
+                  IconButton(onPressed: () => ctrl.deleteFolder(f.id), icon: Icon(Icons.close, color: t.z500, size: 18)),
+                ]),
+                if (hasBudget) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(borderRadius: BorderRadius.circular(999), child: LinearProgressIndicator(value: pct, minHeight: 4, backgroundColor: t.line, valueColor: AlwaysStoppedAnimation<Color>(pct >= 1 ? t.z300 : t.fg))),
+                ],
+              ]),
+            );
+          }),
       ],
     );
   }

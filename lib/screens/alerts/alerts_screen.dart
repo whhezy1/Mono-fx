@@ -34,8 +34,15 @@ class AlertsScreen extends ConsumerWidget {
             child: Row(children: [
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${a.from}/${a.to} ${a.dir.name.toUpperCase()} ${formatRate(a.target)}', style: TextStyle(color: t.fg, fontWeight: FontWeight.w600)),
-                Text(a.done ? 'TRIGGERED' : 'ACTIVE', style: mono.labelSmall?.copyWith(color: a.done ? t.z400 : t.z600, fontSize: 10, letterSpacing: 1.2)),
+                Builder(builder: (_) {
+                  final live = crossRate(app.rates, a.from, a.to);
+                  final status = a.done ? 'TRIGGERED' : 'ACTIVE';
+                  final liveTxt = live == null ? '' : ' · LIVE ${formatRate(live)}';
+                  return Text('$status$liveTxt', style: mono.labelSmall?.copyWith(color: a.done ? t.z400 : t.z600, fontSize: 10, letterSpacing: 1.2));
+                }),
               ])),
+              if (a.done)
+                IconButton(onPressed: () => ctrl.rearmAlert(a.id), icon: Icon(Icons.refresh, color: t.z400, size: 18), tooltip: 'Rearm'),
               IconButton(onPressed: () => ctrl.removeAlert(a.id), icon: Icon(Icons.close, color: t.z500, size: 18)),
             ]),
           ),

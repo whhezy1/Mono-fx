@@ -413,8 +413,23 @@ class AppController extends StateNotifier<AppState> {
         if (val is num) points.add(HistoryPoint(date: date, value: val.toDouble()));
       }
       if (points.isEmpty) throw Exception('empty');
+      await _prefs?.setString(StorageKeys.chart(from, to), jsonEncode(points.map((p) => {'date': p.date, 'value': p.value}).toList()));
       state = state.copyWith(chartPoints: points, chartLoading: false, chartEstimated: false);
     } catch (_) {
+      final cached = _prefs?.getString(StorageKeys.chart(state.from, state.to));
+      if (cached != null) {
+        try {
+          final list = (jsonDecode(cached) as List).whereType<Map>().map((m) {
+            final d = m['date']; final v = m['value'];
+            if (d is String && v is num) return HistoryPoint(date: d, value: v.toDouble());
+            return null;
+          }).whereType<HistoryPoint>().toList();
+          if (list.isNotEmpty) {
+            state = state.copyWith(chartPoints: list, chartLoading: false, chartEstimated: true);
+            return;
+          }
+        } catch (_) {}
+      }
       final r = crossRate(state.rates, state.from, state.to) ?? rate;
       state = state.copyWith(chartPoints: syntheticHistory(state.from, state.to, r), chartLoading: false, chartEstimated: true);
     }
@@ -810,6 +825,17 @@ class AppController extends StateNotifier<AppState> {
     _saveUserKey('folders', jsonEncode(folders.map((e) => e.toJson()).toList()));
   }
 
+  double folderSpent(ExpenseFolder folder) {
+    var total = 0.0;
+    for (final id in folder.entryIds) {
+      final e = state.history.where((h) => h.id == id).cast<ConversionEntry?>().firstWhere((_) => true, orElse: () => null);
+      if (e == null) continue;
+      final r = crossRate(state.rates, e.from, folder.currency);
+      if (r != null) total += e.amount * r;
+    }
+    return total;
+  }
+
   // --- Alerts ---
   void addAlert(String from, String to, double target, AlertDirection dir) {
     if (state.alerts.length >= 20) { toast('MAX 20 ALERTS'); return; }
@@ -823,6 +849,13 @@ class AppController extends StateNotifier<AppState> {
     final alerts = state.alerts.where((a) => a.id != id).toList();
     state = state.copyWith(alerts: alerts);
     _saveUserKey('alerts', jsonEncode(alerts.map((e) => e.toJson()).toList()));
+  }
+
+  void rearmAlert(String id) {
+    final alerts = state.alerts.map((a) => a.id == id ? a.copyWith(done: false) : a).toList();
+    state = state.copyWith(alerts: alerts);
+    _saveUserKey('alerts', jsonEncode(alerts.map((e) => e.toJson()).toList()));
+    toast('ALERT REARMED');
   }
 
   void _evaluateAlerts() {

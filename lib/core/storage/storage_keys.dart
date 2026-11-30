@@ -7,6 +7,7 @@ class StorageKeys {
   static const assets = 'monofx:assets:v1';
 
   static String hist(String from, String to, String isoDay) => 'monofx:hist:$from:$to:$isoDay';
+  static String chart(String from, String to) => 'monofx:chart:$from:$to';
   static String u(String userId, String key) => 'monofx:u:$userId:$key';
 }
 

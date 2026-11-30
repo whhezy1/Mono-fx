@@ -19,13 +19,13 @@ class RateAlert {
   final int ts;
   final bool done;
 
-  RateAlert copyWith({bool? done}) => RateAlert(
+  RateAlert copyWith({String? from, String? to, double? target, AlertDirection? dir, int? ts, bool? done}) => RateAlert(
         id: id,
-        from: from,
-        to: to,
-        target: target,
-        dir: dir,
-        ts: ts,
+        from: from ?? this.from,
+        to: to ?? this.to,
+        target: target ?? this.target,
+        dir: dir ?? this.dir,
+        ts: ts ?? this.ts,
         done: done ?? this.done,
       );
 
