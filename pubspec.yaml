@@ -1,0 +1,30 @@
+name: mono_fx
+description: "MONO FX - a strict monochrome currency console."
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.10.1
+
+dependencies:
+  flutter:
+    sdk: flutter
+  collection: ^1.19.1
+  connectivity_plus: ^6.1.4
+  crypto: ^3.0.6
+  flutter_riverpod: ^2.6.1
+  google_fonts: ^6.2.1
+  http: ^1.4.0
+  intl: ^0.20.2
+  path_provider: ^2.1.5
+  share_plus: ^11.0.0
+  shared_preferences: ^2.5.3
+  url_launcher: ^6.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

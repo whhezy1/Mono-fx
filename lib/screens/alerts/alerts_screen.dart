@@ -1,0 +1,79 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/models/alert.dart';
+import '../../core/money/money.dart';
+import '../../state/app_controller.dart';
+import '../../theme/mono_theme.dart';
+
+class AlertsScreen extends ConsumerWidget {
+  const AlertsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final app = ref.watch(appControllerProvider);
+    final ctrl = ref.read(appControllerProvider.notifier);
+    final t = context.mono;
+    final mono = context.monoText;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(children: [
+          Text('ALERTS', style: mono.labelSmall?.copyWith(color: t.z500, letterSpacing: 2, fontSize: 10)),
+          const Spacer(),
+          TextButton(onPressed: () => _add(context, ref), child: Text('ADD', style: TextStyle(color: t.z400, fontSize: 11))),
+        ]),
+        const SizedBox(height: 8),
+        if (app.alerts.isEmpty)
+          Padding(padding: const EdgeInsets.only(top: 40), child: Center(child: Text('NO ALERTS', style: mono.labelSmall?.copyWith(color: t.z600, fontSize: 10, letterSpacing: 1.8)))),
+        for (final a in app.alerts)
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: t.panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: t.line)),
+            child: Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${a.from}/${a.to} ${a.dir.name.toUpperCase()} ${formatRate(a.target)}', style: TextStyle(color: t.fg, fontWeight: FontWeight.w600)),
+                Text(a.done ? 'TRIGGERED' : 'ACTIVE', style: mono.labelSmall?.copyWith(color: a.done ? t.z400 : t.z600, fontSize: 10, letterSpacing: 1.2)),
+              ])),
+              IconButton(onPressed: () => ctrl.removeAlert(a.id), icon: Icon(Icons.close, color: t.z500, size: 18)),
+            ]),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _add(BuildContext context, WidgetRef ref) async {
+    final app = ref.read(appControllerProvider);
+    final from = TextEditingController(text: app.from);
+    final to = TextEditingController(text: app.to);
+    final target = TextEditingController();
+    AlertDirection dir = AlertDirection.above;
+    await showDialog<void>(context: context, builder: (ctx) {
+      return StatefulBuilder(builder: (ctx, setS) {
+        final t = ctx.mono;
+        return AlertDialog(
+          backgroundColor: t.bg,
+          title: Text('NEW ALERT', style: TextStyle(color: t.fg, fontSize: 14)),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: from, style: TextStyle(color: t.fg), decoration: const InputDecoration(labelText: 'From')),
+            const SizedBox(height: 8),
+            TextField(controller: to, style: TextStyle(color: t.fg), decoration: const InputDecoration(labelText: 'To')),
+            const SizedBox(height: 8),
+            TextField(controller: target, keyboardType: const TextInputType.numberWithOptions(decimal: true), style: TextStyle(color: t.fg), decoration: const InputDecoration(labelText: 'Target rate')),
+            const SizedBox(height: 8),
+            DropdownButton<AlertDirection>(value: dir, dropdownColor: t.bg, isExpanded: true, items: AlertDirection.values.map((d) => DropdownMenuItem(value: d, child: Text(d.name.toUpperCase(), style: TextStyle(color: t.fg)))).toList(), onChanged: (v) => setS(() => dir = v ?? dir)),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text('CANCEL', style: TextStyle(color: t.z500))),
+            TextButton(onPressed: () {
+              final n = double.tryParse(target.text.trim());
+              if (n != null && n > 0) ref.read(appControllerProvider.notifier).addAlert(from.text.trim().toUpperCase(), to.text.trim().toUpperCase(), n, dir);
+              Navigator.pop(ctx);
+            }, child: Text('SAVE', style: TextStyle(color: t.fg))),
+          ],
+        );
+      });
+    });
+  }
+}

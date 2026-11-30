@@ -1,0 +1,887 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/auth/auth.dart';
+import '../core/constants/currency_data.dart';
+import '../core/ledger/ledger.dart';
+import '../core/models/alert.dart';
+import '../core/models/auth_user.dart';
+import '../core/models/conversion_entry.dart';
+import '../core/models/folder.dart';
+import '../core/models/settings.dart';
+import '../core/money/money.dart';
+import '../core/storage/storage_keys.dart';
+
+enum AppThemeMode { dark, light }
+enum RateStatus { boot, live, cached, offline, fallback }
+enum AppView { home, basket, history, alerts, folders, calculator, profile, settings }
+
+class AppState {
+  const AppState({
+    this.user,
+    this.theme = AppThemeMode.dark,
+    this.view = AppView.home,
+    this.from = 'USD',
+    this.to = 'EUR',
+    this.raw = '1000',
+    this.rates = fallbackRates,
+    this.rateStatus = RateStatus.boot,
+    this.lastUpdated,
+    this.online = true,
+    this.refreshing = false,
+    this.settings = UserSettings.defaults,
+    this.history = const [],
+    this.folders = const [],
+    this.alerts = const [],
+    this.favs = const ['EUR', 'GBP', 'JPY'],
+    this.pairs = const [
+      WatchPair(id: 'p_usdeur', from: 'USD', to: 'EUR'),
+      WatchPair(id: 'p_gbpngn', from: 'GBP', to: 'NGN'),
+    ],
+    this.basketTargets = defaultBasketTargets,
+    this.feePct = 0,
+    this.padOpen = true,
+    this.toast,
+    this.amountsRevealed = false,
+    this.assetPrices = const {},
+    this.chartPoints = const [],
+    this.chartLoading = false,
+    this.chartEstimated = false,
+    this.locked = false,
+  });
+
+  final AuthUser? user;
+  final AppThemeMode theme;
+  final AppView view;
+  final String from;
+  final String to;
+  final String raw;
+  final Map<String, double> rates;
+  final RateStatus rateStatus;
+  final int? lastUpdated;
+  final bool online;
+  final bool refreshing;
+  final UserSettings settings;
+  final List<ConversionEntry> history;
+  final List<ExpenseFolder> folders;
+  final List<RateAlert> alerts;
+  final List<String> favs;
+  final List<WatchPair> pairs;
+  final List<String> basketTargets;
+  final double feePct;
+  final bool padOpen;
+  final String? toast;
+  final bool amountsRevealed;
+  final Map<String, double> assetPrices;
+  final List<HistoryPoint> chartPoints;
+  final bool chartLoading;
+  final bool chartEstimated;
+  final bool locked;
+
+  double? get rate {
+    final base = crossRate(rates, from, to);
+    if (base == null) return null;
+    if (!settings.manualRate) return base;
+    final key = '$from/$to';
+    final custom = double.tryParse(settings.manualRates[key] ?? '');
+    if (custom != null && custom > 0) return custom;
+    return null;
+  }
+
+  double get amount => amountOf(raw);
+  double get result => (rate ?? 0) * amount;
+
+  bool get hideAmounts => settings.hideAmounts && !amountsRevealed;
+
+  String displayAmount(String formatted) => hideAmounts ? '••••••' : formatted;
+
+  AppState copyWith({
+    AuthUser? user,
+    bool clearUser = false,
+    AppThemeMode? theme,
+    AppView? view,
+    String? from,
+    String? to,
+    String? raw,
+    Map<String, double>? rates,
+    RateStatus? rateStatus,
+    int? lastUpdated,
+    bool clearLastUpdated = false,
+    bool? online,
+    bool? refreshing,
+    UserSettings? settings,
+    List<ConversionEntry>? history,
+    List<ExpenseFolder>? folders,
+    List<RateAlert>? alerts,
+    List<String>? favs,
+    List<WatchPair>? pairs,
+    List<String>? basketTargets,
+    double? feePct,
+    bool? padOpen,
+    String? toast,
+    bool clearToast = false,
+    bool? amountsRevealed,
+    Map<String, double>? assetPrices,
+    List<HistoryPoint>? chartPoints,
+    bool? chartLoading,
+    bool? chartEstimated,
+    bool? locked,
+  }) {
+    return AppState(
+      user: clearUser ? null : (user ?? this.user),
+      theme: theme ?? this.theme,
+      view: view ?? this.view,
+      from: from ?? this.from,
+      to: to ?? this.to,
+      raw: raw ?? this.raw,
+      rates: rates ?? this.rates,
+      rateStatus: rateStatus ?? this.rateStatus,
+      lastUpdated: clearLastUpdated ? null : (lastUpdated ?? this.lastUpdated),
+      online: online ?? this.online,
+      refreshing: refreshing ?? this.refreshing,
+      settings: settings ?? this.settings,
+      history: history ?? this.history,
+      folders: folders ?? this.folders,
+      alerts: alerts ?? this.alerts,
+      favs: favs ?? this.favs,
+      pairs: pairs ?? this.pairs,
+      basketTargets: basketTargets ?? this.basketTargets,
+      feePct: feePct ?? this.feePct,
+      padOpen: padOpen ?? this.padOpen,
+      toast: clearToast ? null : (toast ?? this.toast),
+      amountsRevealed: amountsRevealed ?? this.amountsRevealed,
+      assetPrices: assetPrices ?? this.assetPrices,
+      chartPoints: chartPoints ?? this.chartPoints,
+      chartLoading: chartLoading ?? this.chartLoading,
+      chartEstimated: chartEstimated ?? this.chartEstimated,
+      locked: locked ?? this.locked,
+    );
+  }
+}
+
+class WatchPair {
+  const WatchPair({required this.id, required this.from, required this.to});
+  final String id;
+  final String from;
+  final String to;
+  Map<String, dynamic> toJson() => {'id': id, 'from': from, 'to': to};
+  static WatchPair? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final m = Map<String, dynamic>.from(raw);
+    if (m['id'] is! String || m['from'] is! String || m['to'] is! String) return null;
+    return WatchPair(id: m['id'] as String, from: m['from'] as String, to: m['to'] as String);
+  }
+}
+
+const defaultBasketTargets = ['EUR', 'GBP', 'JPY', 'NGN', 'CNY', 'INR', 'BTC', 'ETH', 'XAU', 'XAG'];
+
+final appControllerProvider = StateNotifierProvider<AppController, AppState>((ref) {
+  return AppController();
+});
+
+class AppController extends StateNotifier<AppState> {
+  AppController() : super(const AppState()) {
+    _init();
+  }
+
+  SharedPreferences? _prefs;
+  final _auth = AuthStore();
+  StreamSubscription<List<ConnectivityResult>>? _connSub;
+  Timer? _logTimer;
+  Timer? _revealTimer;
+  bool _touched = false;
+
+  Future<void> _init() async {
+    _prefs = await SharedPreferences.getInstance();
+    _loadTheme();
+    _restoreAuth();
+    _listenConnectivity();
+    final padOpen = _prefs?.getBool(StorageKeys.padOpen);
+    if (padOpen != null) state = state.copyWith(padOpen: padOpen);
+    await refreshRates();
+    if (!state.settings.dataSaver) await refreshAssets();
+  }
+
+  void _loadTheme() {
+    final t = _prefs?.getString(StorageKeys.theme);
+    if (t == 'light') state = state.copyWith(theme: AppThemeMode.light);
+  }
+
+  void toggleTheme() {
+    final next = state.theme == AppThemeMode.dark ? AppThemeMode.light : AppThemeMode.dark;
+    state = state.copyWith(theme: next);
+    _prefs?.setString(StorageKeys.theme, next.name);
+  }
+
+  void setView(AppView view) => state = state.copyWith(view: view);
+  void setFrom(String code) {
+    state = state.copyWith(from: code);
+    fetchChart();
+  }
+
+  void setTo(String code) {
+    state = state.copyWith(to: code);
+    fetchChart();
+  }
+
+  void setRaw(String raw) => state = state.copyWith(raw: raw);
+  void setFeePct(double v) {
+    final fee = v.clamp(0, 50).toDouble();
+    state = state.copyWith(feePct: fee);
+    _saveUserKey('fee', fee);
+  }
+
+  void setPadOpen(bool open) {
+    state = state.copyWith(padOpen: open);
+    _prefs?.setBool(StorageKeys.padOpen, open);
+  }
+
+  void toast(String msg) {
+    state = state.copyWith(toast: msg);
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted && state.toast == msg) state = state.copyWith(clearToast: true);
+    });
+  }
+
+  void revealAmountsTemporarily() {
+    if (!state.settings.hideAmounts) return;
+    state = state.copyWith(amountsRevealed: true);
+    _revealTimer?.cancel();
+    _revealTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) state = state.copyWith(amountsRevealed: false);
+    });
+  }
+
+  void _listenConnectivity() {
+    _connSub = Connectivity().onConnectivityChanged.listen((results) {
+      final online = !results.contains(ConnectivityResult.none);
+      state = state.copyWith(online: online, rateStatus: online ? state.rateStatus : (state.rateStatus == RateStatus.live ? RateStatus.offline : state.rateStatus));
+      if (online && !state.settings.dataSaver) {
+        refreshRates();
+        refreshAssets();
+      }
+    });
+  }
+
+  Future<void> refreshRates({bool force = false}) async {
+    if (state.refreshing) return;
+    if (state.settings.dataSaver && !force) {
+      final cached = _readCachedRates();
+      if (cached != null) {
+        state = state.copyWith(rates: {...cached.$1, ..._assetAsRates(state.assetPrices)}, lastUpdated: cached.$2, rateStatus: state.online ? RateStatus.cached : RateStatus.offline);
+      }
+      await fetchChart(force: false);
+      return;
+    }
+    state = state.copyWith(refreshing: true);
+    try {
+      final res = await http.get(Uri.parse('https://open.er-api.com/v6/latest/USD')).timeout(const Duration(seconds: 8));
+      if (res.statusCode < 200 || res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
+      final json = jsonDecode(res.body) as Map<String, dynamic>;
+      if (json['result'] != 'success' || json['rates'] is! Map) throw Exception('bad payload');
+      final live = <String, double>{};
+      (json['rates'] as Map).forEach((k, v) {
+        if (v is num && v.isFinite) live['$k'] = v.toDouble();
+      });
+      final merged = <String, double>{...fallbackRates, ...live, ..._assetAsRates(state.assetPrices)};
+      final time = DateTime.now().millisecondsSinceEpoch;
+      await _prefs?.setString(StorageKeys.rates, jsonEncode({'rates': merged, 'time': time}));
+      state = state.copyWith(rates: merged, rateStatus: RateStatus.live, lastUpdated: time, online: true);
+      await refreshAssets(force: true);
+      await fetchChart(force: true);
+      _evaluateAlerts();
+    } catch (_) {
+      final cached = _readCachedRates();
+      if (cached != null) {
+        state = state.copyWith(rates: {...cached.$1, ..._assetAsRates(state.assetPrices)}, lastUpdated: cached.$2, rateStatus: state.online ? RateStatus.cached : RateStatus.offline);
+      } else {
+        state = state.copyWith(rates: {...fallbackRates, ..._assetAsRates(state.assetPrices)}, rateStatus: state.online ? RateStatus.fallback : RateStatus.offline);
+      }
+    } finally {
+      state = state.copyWith(refreshing: false);
+    }
+  }
+
+  (Map<String, double>, int)? _readCachedRates() {
+    final raw = _prefs?.getString(StorageKeys.rates);
+    if (raw == null) return null;
+    try {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      final ratesRaw = j['rates'];
+      final time = j['time'];
+      if (ratesRaw is! Map || time is! num) return null;
+      final rates = <String, double>{...fallbackRates};
+      ratesRaw.forEach((k, v) { if (v is num && v.isFinite) rates['$k'] = v.toDouble(); });
+      return (rates, time.toInt());
+    } catch (_) { return null; }
+  }
+
+  Future<void> refreshAssets({bool force = false}) async {
+    if (state.settings.dataSaver && !force) return;
+    try {
+      final prices = <String, double>{};
+      final cg = await http.get(Uri.parse('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd')).timeout(const Duration(seconds: 6));
+      if (cg.statusCode >= 200 && cg.statusCode < 300) {
+        final j = jsonDecode(cg.body) as Map<String, dynamic>;
+        final btc = (j['bitcoin'] as Map?)?['usd'];
+        final eth = (j['ethereum'] as Map?)?['usd'];
+        if (btc is num) prices['BTC'] = btc.toDouble();
+        if (eth is num) prices['ETH'] = eth.toDouble();
+      }
+      for (final metal in ['XAU', 'XAG']) {
+        try {
+          final r = await http.get(Uri.parse('https://api.gold-api.com/price/$metal')).timeout(const Duration(seconds: 6));
+          if (r.statusCode >= 200 && r.statusCode < 300) {
+            final j = jsonDecode(r.body) as Map<String, dynamic>;
+            final p = j['price'];
+            if (p is num) prices[metal] = p.toDouble();
+          }
+        } catch (_) {}
+      }
+      if (prices.isEmpty) return;
+      final mergedAssets = {...state.assetPrices, ...prices};
+      final mergedRates = {...state.rates, ..._assetAsRates(mergedAssets)};
+      state = state.copyWith(assetPrices: mergedAssets, rates: mergedRates);
+      await _prefs?.setString(StorageKeys.assets, jsonEncode({'prices': mergedAssets, 'time': DateTime.now().millisecondsSinceEpoch}));
+    } catch (_) {
+      final cached = _prefs?.getString(StorageKeys.assets);
+      if (cached == null) return;
+      try {
+        final j = jsonDecode(cached) as Map<String, dynamic>;
+        final p = j['prices'];
+        if (p is Map) {
+          final prices = <String, double>{};
+          p.forEach((k, v) { if (v is num) prices['$k'] = v.toDouble(); });
+          if (prices.isNotEmpty) state = state.copyWith(assetPrices: prices, rates: {...state.rates, ..._assetAsRates(prices)});
+        }
+      } catch (_) {}
+    }
+  }
+
+  Map<String, double> _assetAsRates(Map<String, double> prices) {
+    final out = <String, double>{};
+    prices.forEach((code, usd) {
+      if (usd > 0) out[code] = 1 / usd; // USD base: 1 USD = (1/usd) CODE
+    });
+    return out;
+  }
+
+  Future<void> fetchChart({bool force = false}) async {
+    if (state.settings.dataSaver && !force) {
+      final r = crossRate(state.rates, state.from, state.to);
+      if (r != null) state = state.copyWith(chartPoints: syntheticHistory(state.from, state.to, r), chartLoading: false, chartEstimated: true);
+      return;
+    }
+    final from = state.from;
+    final to = state.to;
+    final rate = crossRate(state.rates, from, to);
+    if (rate == null) return;
+    if (assetCodes.contains(from) || assetCodes.contains(to)) {
+      state = state.copyWith(chartPoints: syntheticHistory(from, to, rate), chartLoading: false, chartEstimated: true);
+      return;
+    }
+    state = state.copyWith(chartLoading: true);
+    try {
+      final end = DateTime.now();
+      final start = end.subtract(const Duration(days: 6));
+      String iso(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+      final path = '/v1/${iso(start)}..${iso(end)}?from=$from&to=$to';
+      Map<String, dynamic>? json;
+      for (final host in ['https://api.frankfurter.dev', 'https://api.frankfurter.app']) {
+        try {
+          final res = await http.get(Uri.parse('$host$path')).timeout(const Duration(seconds: 8));
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            json = jsonDecode(res.body) as Map<String, dynamic>;
+            break;
+          }
+        } catch (_) {}
+      }
+      if (json == null || json['rates'] is! Map) throw Exception('no chart');
+      final ratesMap = json['rates'] as Map;
+      final points = <HistoryPoint>[];
+      final entries = ratesMap.entries.toList()..sort((a, b) => '$a'.compareTo('$b'));
+      for (final e in entries) {
+        final date = '${e.key}';
+        final val = (e.value as Map)[to];
+        if (val is num) points.add(HistoryPoint(date: date, value: val.toDouble()));
+      }
+      if (points.isEmpty) throw Exception('empty');
+      state = state.copyWith(chartPoints: points, chartLoading: false, chartEstimated: false);
+    } catch (_) {
+      final r = crossRate(state.rates, state.from, state.to) ?? rate;
+      state = state.copyWith(chartPoints: syntheticHistory(state.from, state.to, r), chartLoading: false, chartEstimated: true);
+    }
+  }
+
+  // --- Auth ---
+  void _restoreAuth() {
+    final usersRaw = _prefs?.getString(StorageKeys.users);
+    final session = _prefs?.getString(StorageKeys.session);
+    if (usersRaw != null) {
+      try {
+        final list = (jsonDecode(usersRaw) as List).map(StoredUser.fromJson).whereType<StoredUser>();
+        _auth.users..clear()..addAll(list);
+      } catch (_) {}
+    }
+    _auth.sessionId = session;
+    final user = _auth.restoreSession();
+    if (user != null) {
+      state = state.copyWith(user: user);
+      _loadUserData(user.id);
+    } else {
+      final cached = _readCachedRates();
+      if (cached != null) state = state.copyWith(rates: cached.$1, lastUpdated: cached.$2, rateStatus: RateStatus.cached);
+    }
+  }
+
+  Future<void> _persistAuth() async {
+    await _prefs?.setString(StorageKeys.users, jsonEncode(_auth.users.map((u) => u.toJson()).toList()));
+    if (_auth.sessionId == null) {
+      await _prefs?.remove(StorageKeys.session);
+    } else {
+      await _prefs?.setString(StorageKeys.session, _auth.sessionId!);
+    }
+  }
+
+  String? signIn(String email, String pass) {
+    final r = _auth.signIn(email, pass);
+    if (r.user != null) {
+      state = state.copyWith(user: r.user, view: AppView.home);
+      _loadUserData(r.user!.id);
+      _persistAuth();
+    }
+    return r.error;
+  }
+
+  String? signUp(String name, String email, String pass) {
+    final r = _auth.signUp(name, email, pass);
+    if (r.user != null) {
+      state = state.copyWith(user: r.user, view: AppView.home);
+      _loadUserData(r.user!.id);
+      _persistAuth();
+    }
+    return r.error;
+  }
+
+  void demo() {
+    final user = _auth.signInDemo();
+    state = state.copyWith(user: user, view: AppView.home);
+    _loadUserData(user.id);
+    _persistAuth();
+  }
+
+  void guest() {
+    final user = guestUser();
+    _auth.sessionId = guestId;
+    state = state.copyWith(user: user, view: AppView.home);
+    _loadUserData(user.id);
+    _persistAuth();
+  }
+
+  void signOut() {
+    _auth.signOut();
+    _persistAuth();
+    state = AppState(theme: state.theme, rates: state.rates, rateStatus: state.rateStatus, lastUpdated: state.lastUpdated, online: state.online, assetPrices: state.assetPrices, chartPoints: state.chartPoints);
+  }
+
+  // --- User data ---
+  void _loadUserData(String userId) {
+    final s = _prefs?.getString(StorageKeys.u(userId, 'settings'));
+    final h = _prefs?.getString(StorageKeys.u(userId, 'history'));
+    final f = _prefs?.getString(StorageKeys.u(userId, 'folders'));
+    final a = _prefs?.getString(StorageKeys.u(userId, 'alerts'));
+    final fv = _prefs?.getString(StorageKeys.u(userId, 'favs'));
+    final p = _prefs?.getString(StorageKeys.u(userId, 'pairs'));
+    final b = _prefs?.getString(StorageKeys.u(userId, 'basket'));
+    final fee = _prefs?.getDouble(StorageKeys.u(userId, 'fee'));
+    var settings = UserSettings.defaults;
+    var history = <ConversionEntry>[];
+    var folders = <ExpenseFolder>[];
+    var alerts = <RateAlert>[];
+    var favs = const ['EUR', 'GBP', 'JPY'];
+    var pairs = const [WatchPair(id: 'p_usdeur', from: 'USD', to: 'EUR'), WatchPair(id: 'p_gbpngn', from: 'GBP', to: 'NGN')];
+    var basket = defaultBasketTargets;
+    try { if (s != null) settings = UserSettings.fromJson(jsonDecode(s)); } catch (_) {}
+    try { if (h != null) history = (jsonDecode(h) as List).map(ConversionEntry.fromJson).whereType<ConversionEntry>().toList(); } catch (_) {}
+    try { if (f != null) folders = (jsonDecode(f) as List).map(ExpenseFolder.fromJson).whereType<ExpenseFolder>().toList(); } catch (_) {}
+    try { if (a != null) alerts = (jsonDecode(a) as List).map(RateAlert.fromJson).whereType<RateAlert>().toList(); } catch (_) {}
+    try { if (fv != null) { final l = (jsonDecode(fv) as List).whereType<String>().toList(); if (l.isNotEmpty) favs = l; } } catch (_) {}
+    try { if (p != null) { final l = (jsonDecode(p) as List).map(WatchPair.fromJson).whereType<WatchPair>().toList(); if (l.isNotEmpty) pairs = l; } } catch (_) {}
+    try { if (b != null) { final l = (jsonDecode(b) as List).whereType<String>().toList(); if (l.isNotEmpty) basket = l; } } catch (_) {}
+    configureFormatting(
+      locale: settings.numberFormat == NumberFormatStyle.comma ? 'en_US' : 'de_DE',
+      precision: switch (settings.precision) {
+        PrecisionPrefSetting.auto => PrecisionPref.auto,
+        PrecisionPrefSetting.d2 => PrecisionPref.d2,
+        PrecisionPrefSetting.d4 => PrecisionPref.d4,
+        PrecisionPrefSetting.d6 => PrecisionPref.d6,
+      },
+    );
+    state = state.copyWith(settings: settings, history: history, folders: folders, alerts: alerts, favs: favs, pairs: pairs, basketTargets: basket, feePct: fee ?? 0, amountsRevealed: false, locked: settings.passcodeOn && settings.passcodeHash != null);
+  }
+
+  void _saveUserKey(String key, Object value) {
+    final uid = state.user?.id;
+    if (uid == null) return;
+    final k = StorageKeys.u(uid, key);
+    if (value is String) _prefs?.setString(k, value);
+    if (value is double) _prefs?.setDouble(k, value);
+    if (value is bool) _prefs?.setBool(k, value);
+  }
+
+  void updateSettings(UserSettings settings) {
+    state = state.copyWith(settings: settings);
+    configureFormatting(
+      locale: settings.numberFormat == NumberFormatStyle.comma ? 'en_US' : 'de_DE',
+      precision: switch (settings.precision) {
+        PrecisionPrefSetting.auto => PrecisionPref.auto,
+        PrecisionPrefSetting.d2 => PrecisionPref.d2,
+        PrecisionPrefSetting.d4 => PrecisionPref.d4,
+        PrecisionPrefSetting.d6 => PrecisionPref.d6,
+      },
+    );
+    _saveUserKey('settings', jsonEncode(settings.toJson()));
+  }
+
+  void lock() {
+    if (state.settings.passcodeOn && state.settings.passcodeHash != null) {
+      state = state.copyWith(locked: true);
+    }
+  }
+
+  bool unlock(String pin) {
+    final hash = state.settings.passcodeHash;
+    if (hash == null) { state = state.copyWith(locked: false); return true; }
+    if (hashPassword(pin) == hash) {
+      state = state.copyWith(locked: false);
+      return true;
+    }
+    return false;
+  }
+
+  void setPasscode(String pin) {
+    if (!RegExp(r'^\d{4}$').hasMatch(pin)) { toast('PIN MUST BE 4 DIGITS'); return; }
+    updateSettings(state.settings.copyWith(passcodeOn: true, passcodeHash: hashPassword(pin)));
+    state = state.copyWith(locked: false);
+    toast('PASSCODE SET');
+  }
+
+  void disablePasscode() {
+    updateSettings(state.settings.copyWith(passcodeOn: false, clearPasscodeHash: true));
+    state = state.copyWith(locked: false);
+    toast('PASSCODE DISABLED');
+  }
+
+  // --- Favorites / pairs / basket ---
+  void toggleFav(String code) {
+    final favs = [...state.favs];
+    if (favs.contains(code)) { favs.remove(code); } else { favs.add(code); }
+    state = state.copyWith(favs: favs);
+    _saveUserKey('favs', jsonEncode(favs));
+  }
+
+  void addPair(String from, String to) {
+    if (state.pairs.any((p) => p.from == from && p.to == to)) return;
+    final pairs = [WatchPair(id: 'p_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}', from: from, to: to), ...state.pairs];
+    state = state.copyWith(pairs: pairs);
+    _saveUserKey('pairs', jsonEncode(pairs.map((p) => p.toJson()).toList()));
+  }
+
+  void removePair(String id) {
+    final pairs = state.pairs.where((p) => p.id != id).toList();
+    state = state.copyWith(pairs: pairs);
+    _saveUserKey('pairs', jsonEncode(pairs.map((p) => p.toJson()).toList()));
+  }
+
+  void toggleBasketTarget(String code) {
+    final targets = [...state.basketTargets];
+    if (targets.contains(code)) {
+      if (targets.length <= 1) return;
+      targets.remove(code);
+    } else {
+      if (targets.length >= 10) { toast('MAX 10 BASKET TARGETS'); return; }
+      targets.add(code);
+    }
+    state = state.copyWith(basketTargets: targets);
+    _saveUserKey('basket', jsonEncode(targets));
+  }
+
+  // --- Conversion actions ---
+  void pressKey(String key) {
+    _touched = true;
+    var raw = state.raw;
+    if (key == 'C') {
+      raw = '';
+    } else if (key == '⌫') {
+      raw = raw.isNotEmpty ? raw.substring(0, raw.length - 1) : '';
+    } else if (key == '=') {
+      final v = evalExpression(raw);
+      if (v != null) raw = v.toStringAsFixed(8).replaceFirst(RegExp(r'\.?0+$'), '');
+    } else if (key == '.') {
+      final seg = raw.split(RegExp(r'[+−×÷]')).last;
+      if (!seg.contains('.')) raw = raw.isEmpty ? '0.' : '$raw.';
+    } else if (exprOps.contains(key)) {
+      if (raw.isEmpty) return;
+      if (exprOps.contains(raw[raw.length - 1])) {
+        raw = raw.substring(0, raw.length - 1) + key;
+      } else {
+        raw = '$raw$key';
+      }
+    } else if (key == '%') {
+      final m = RegExp(r'(.*[+−×÷])?(\d*\.?\d+)$').firstMatch(raw);
+      if (m != null) {
+        final prefix = m.group(1) ?? '';
+        final numStr = m.group(2)!;
+        final n = double.tryParse(numStr);
+        if (n != null) {
+          final pct = (n / 100).toStringAsFixed(8).replaceFirst(RegExp(r'\.?0+$'), '');
+          raw = '$prefix$pct';
+        }
+      }
+    } else if (RegExp(r'^\d$').hasMatch(key)) {
+      final seg = raw.split(RegExp(r'[+−×÷]')).last;
+      final parts = seg.split('.');
+      final intPart = parts[0];
+      final fracPart = parts.length > 1 ? parts[1] : '';
+      if (intPart.length >= 12 && !seg.contains('.')) return;
+      if (fracPart.length >= 8) return;
+      raw = raw == '0' ? key : '$raw$key';
+    }
+    state = state.copyWith(raw: raw);
+    _scheduleLog();
+  }
+
+  void swapCurrencies() {
+    state = state.copyWith(from: state.to, to: state.from);
+    fetchChart();
+  }
+
+  void _scheduleLog() {
+    _logTimer?.cancel();
+    _logTimer = Timer(const Duration(milliseconds: 1500), _commitLog);
+  }
+
+  void _commitLog() {
+    if (!_touched) return;
+    final rate = state.rate;
+    if (rate == null || state.amount <= 0) return;
+    final entry = ConversionEntry(
+      id: 'e_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}',
+      ts: DateTime.now().millisecondsSinceEpoch,
+      raw: state.raw,
+      from: state.from,
+      to: state.to,
+      rate: rate,
+      result: state.result,
+      feePct: state.feePct > 0 ? state.feePct : null,
+    );
+    final last = state.history.isNotEmpty ? state.history.first : null;
+    if (last != null && last.raw == entry.raw && last.from == entry.from && last.to == entry.to) return;
+    final next = [entry, ...state.history].take(100).toList();
+    state = state.copyWith(history: next);
+    _saveUserKey('history', jsonEncode(next.map((e) => e.toJson()).toList()));
+  }
+
+  void restoreHistoryEntry(ConversionEntry e) {
+    state = state.copyWith(from: e.from, to: e.to, raw: e.raw, view: AppView.home);
+    fetchChart();
+    toast('RESTORED ${e.from} → ${e.to}');
+  }
+
+  void deleteHistoryEntry(String id) {
+    final next = state.history.where((e) => e.id != id).toList();
+    state = state.copyWith(history: next);
+    _saveUserKey('history', jsonEncode(next.map((e) => e.toJson()).toList()));
+  }
+
+  void clearHistory() {
+    state = state.copyWith(history: const []);
+    _saveUserKey('history', jsonEncode([]));
+  }
+
+  Future<void> copyReceipt(ConversionEntry e) async {
+    await Clipboard.setData(ClipboardData(text: receiptText(e, state.user)));
+    toast('RECEIPT COPIED');
+  }
+
+  Future<void> shareReceipt(ConversionEntry e) async {
+    final text = receiptText(e, state.user);
+    await SharePlus.instance.share(ShareParams(text: text, subject: 'MONO FX Receipt ${entryRef(e)}'));
+  }
+
+  Future<void> exportHistoryCsv() async {
+    if (state.history.isEmpty) { toast('NO HISTORY TO EXPORT'); return; }
+    final csv = buildCsv(state.history);
+    await SharePlus.instance.share(ShareParams(text: csv, subject: 'MONO FX History CSV'));
+  }
+
+  Future<void> exportDataJson() async {
+    final uid = state.user?.id;
+    if (uid == null) return;
+    final data = {
+      'exportedAt': DateTime.now().toIso8601String(),
+      'user': state.user?.toJson(),
+      'settings': state.settings.toJson(),
+      'history': state.history.map((e) => e.toJson()).toList(),
+      'folders': state.folders.map((f) => f.toJson()).toList(),
+      'alerts': state.alerts.map((a) => a.toJson()).toList(),
+      'favs': state.favs,
+      'pairs': state.pairs.map((p) => p.toJson()).toList(),
+      'basket': state.basketTargets,
+      'feePct': state.feePct,
+    };
+    await SharePlus.instance.share(ShareParams(text: const JsonEncoder.withIndent('  ').convert(data), subject: 'MONO FX Data Export'));
+  }
+
+  Future<void> importDataJson(String raw) async {
+    try {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      if (j['settings'] != null) updateSettings(UserSettings.fromJson(j['settings']));
+      if (j['history'] is List) {
+        final history = (j['history'] as List).map(ConversionEntry.fromJson).whereType<ConversionEntry>().take(100).toList();
+        state = state.copyWith(history: history);
+        _saveUserKey('history', jsonEncode(history.map((e) => e.toJson()).toList()));
+      }
+      if (j['folders'] is List) {
+        final folders = (j['folders'] as List).map(ExpenseFolder.fromJson).whereType<ExpenseFolder>().toList();
+        state = state.copyWith(folders: folders);
+        _saveUserKey('folders', jsonEncode(folders.map((e) => e.toJson()).toList()));
+      }
+      if (j['alerts'] is List) {
+        final alerts = (j['alerts'] as List).map(RateAlert.fromJson).whereType<RateAlert>().toList();
+        state = state.copyWith(alerts: alerts);
+        _saveUserKey('alerts', jsonEncode(alerts.map((e) => e.toJson()).toList()));
+      }
+      if (j['favs'] is List) {
+        final favs = (j['favs'] as List).whereType<String>().toList();
+        if (favs.isNotEmpty) { state = state.copyWith(favs: favs); _saveUserKey('favs', jsonEncode(favs)); }
+      }
+      if (j['pairs'] is List) {
+        final pairs = (j['pairs'] as List).map(WatchPair.fromJson).whereType<WatchPair>().toList();
+        if (pairs.isNotEmpty) { state = state.copyWith(pairs: pairs); _saveUserKey('pairs', jsonEncode(pairs.map((p) => p.toJson()).toList())); }
+      }
+      if (j['basket'] is List) {
+        final basket = (j['basket'] as List).whereType<String>().toList();
+        if (basket.isNotEmpty) { state = state.copyWith(basketTargets: basket); _saveUserKey('basket', jsonEncode(basket)); }
+      }
+      toast('DATA IMPORTED');
+    } catch (_) {
+      toast('IMPORT FAILED');
+    }
+  }
+
+  // --- Folders ---
+  void addFolder(String name, String currency, double budget) {
+    final f = ExpenseFolder(id: 'f_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}', name: name.trim(), currency: currency, budget: budget, entryIds: const [], createdAt: DateTime.now().millisecondsSinceEpoch);
+    final folders = [f, ...state.folders];
+    state = state.copyWith(folders: folders);
+    _saveUserKey('folders', jsonEncode(folders.map((e) => e.toJson()).toList()));
+  }
+
+  void updateFolder(ExpenseFolder folder) {
+    final folders = state.folders.map((f) => f.id == folder.id ? folder : f).toList();
+    state = state.copyWith(folders: folders);
+    _saveUserKey('folders', jsonEncode(folders.map((e) => e.toJson()).toList()));
+  }
+
+  void deleteFolder(String id) {
+    final folders = state.folders.where((f) => f.id != id).toList();
+    state = state.copyWith(folders: folders);
+    _saveUserKey('folders', jsonEncode(folders.map((e) => e.toJson()).toList()));
+  }
+
+  void assignEntryToFolder(String folderId, String entryId) {
+    final folders = state.folders.map((f) {
+      if (f.id != folderId) {
+        if (f.entryIds.contains(entryId)) return f.copyWith(entryIds: f.entryIds.where((id) => id != entryId).toList());
+        return f;
+      }
+      if (f.entryIds.contains(entryId)) return f;
+      return f.copyWith(entryIds: [...f.entryIds, entryId]);
+    }).toList();
+    state = state.copyWith(folders: folders);
+    _saveUserKey('folders', jsonEncode(folders.map((e) => e.toJson()).toList()));
+  }
+
+  // --- Alerts ---
+  void addAlert(String from, String to, double target, AlertDirection dir) {
+    if (state.alerts.length >= 20) { toast('MAX 20 ALERTS'); return; }
+    final a = RateAlert(id: 'a_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}', from: from, to: to, target: target, dir: dir, ts: DateTime.now().millisecondsSinceEpoch, done: false);
+    state = state.copyWith(alerts: [a, ...state.alerts]);
+    _saveUserKey('alerts', jsonEncode(state.alerts.map((e) => e.toJson()).toList()));
+    toast('ALERT SET');
+  }
+
+  void removeAlert(String id) {
+    final alerts = state.alerts.where((a) => a.id != id).toList();
+    state = state.copyWith(alerts: alerts);
+    _saveUserKey('alerts', jsonEncode(alerts.map((e) => e.toJson()).toList()));
+  }
+
+  void _evaluateAlerts() {
+    var changed = false;
+    final alerts = state.alerts.map((a) {
+      if (a.done) return a;
+      final r = crossRate(state.rates, a.from, a.to);
+      if (r == null) return a;
+      final hit = a.dir == AlertDirection.above ? r >= a.target : r <= a.target;
+      if (hit) { changed = true; toast('ALERT HIT: ${a.from}/${a.to} ${a.dir.name.toUpperCase()} ${formatRate(a.target)}'); return a.copyWith(done: true); }
+      return a;
+    }).toList();
+    if (changed) {
+      state = state.copyWith(alerts: alerts);
+      _saveUserKey('alerts', jsonEncode(alerts.map((e) => e.toJson()).toList()));
+    }
+  }
+
+  String? updateAccount({String? name, String? email}) {
+    final uid = state.user?.id;
+    if (uid == null || uid == guestId) return 'GUEST ACCOUNT CANNOT BE EDITED';
+    final err = _auth.updateAccount(uid, name: name, email: email);
+    if (err != null) return err;
+    final user = _auth.restoreSession();
+    if (user != null) state = state.copyWith(user: user);
+    _persistAuth();
+    toast('ACCOUNT UPDATED');
+    return null;
+  }
+
+  void deleteAccount() {
+    final uid = state.user?.id;
+    if (uid == null) return;
+    _auth.removeAccount(uid);
+    _persistAuth();
+    state = AppState(theme: state.theme, rates: state.rates, rateStatus: state.rateStatus, lastUpdated: state.lastUpdated, online: state.online);
+    toast('ACCOUNT DELETED');
+  }
+
+  void resetLocalData() {
+    final uid = state.user?.id;
+    if (uid != null) {
+      for (final k in userDataSuffixes) {
+        _prefs?.remove(StorageKeys.u(uid, k));
+      }
+    }
+    _auth.reset();
+    _prefs?.remove(StorageKeys.users);
+    _prefs?.remove(StorageKeys.session);
+    state = AppState(theme: state.theme);
+    refreshRates();
+    toast('LOCAL DATA RESET');
+  }
+
+  @override
+  void dispose() {
+    _connSub?.cancel();
+    _logTimer?.cancel();
+    _revealTimer?.cancel();
+    super.dispose();
+  }
+}
