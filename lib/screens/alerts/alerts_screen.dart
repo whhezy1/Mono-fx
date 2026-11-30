@@ -21,7 +21,7 @@ class AlertsScreen extends ConsumerWidget {
         Row(children: [
           Text('ALERTS', style: mono.labelSmall?.copyWith(color: t.z500, letterSpacing: 2, fontSize: 10)),
           const Spacer(),
-          TextButton(onPressed: () => _add(context, ref), child: Text('ADD', style: TextStyle(color: t.z400, fontSize: 11))),
+          TextButton(onPressed: () => _editOrAdd(context, ref), child: Text('ADD', style: TextStyle(color: t.z400, fontSize: 11))),
         ]),
         const SizedBox(height: 8),
         if (app.alerts.isEmpty)
@@ -41,6 +41,7 @@ class AlertsScreen extends ConsumerWidget {
                   return Text('$status$liveTxt', style: mono.labelSmall?.copyWith(color: a.done ? t.z400 : t.z600, fontSize: 10, letterSpacing: 1.2));
                 }),
               ])),
+              IconButton(onPressed: () => _editOrAdd(context, ref, existing: a), icon: Icon(Icons.edit_outlined, color: t.z400, size: 18), tooltip: 'Edit'),
               if (a.done)
                 IconButton(onPressed: () => ctrl.rearmAlert(a.id), icon: Icon(Icons.refresh, color: t.z400, size: 18), tooltip: 'Rearm'),
               IconButton(onPressed: () => ctrl.removeAlert(a.id), icon: Icon(Icons.close, color: t.z500, size: 18)),
@@ -50,18 +51,18 @@ class AlertsScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _add(BuildContext context, WidgetRef ref) async {
+  Future<void> _editOrAdd(BuildContext context, WidgetRef ref, {RateAlert? existing}) async {
     final app = ref.read(appControllerProvider);
-    final from = TextEditingController(text: app.from);
-    final to = TextEditingController(text: app.to);
-    final target = TextEditingController();
-    AlertDirection dir = AlertDirection.above;
+    final from = TextEditingController(text: existing?.from ?? app.from);
+    final to = TextEditingController(text: existing?.to ?? app.to);
+    final target = TextEditingController(text: existing != null ? formatRate(existing.target) : '');
+    AlertDirection dir = existing?.dir ?? AlertDirection.above;
     await showDialog<void>(context: context, builder: (ctx) {
       return StatefulBuilder(builder: (ctx, setS) {
         final t = ctx.mono;
         return AlertDialog(
           backgroundColor: t.bg,
-          title: Text('NEW ALERT', style: TextStyle(color: t.fg, fontSize: 14)),
+          title: Text(existing == null ? 'NEW ALERT' : 'EDIT ALERT', style: TextStyle(color: t.fg, fontSize: 14)),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(controller: from, style: TextStyle(color: t.fg), decoration: const InputDecoration(labelText: 'From')),
             const SizedBox(height: 8),
@@ -74,8 +75,17 @@ class AlertsScreen extends ConsumerWidget {
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: Text('CANCEL', style: TextStyle(color: t.z500))),
             TextButton(onPressed: () {
-              final n = double.tryParse(target.text.trim());
-              if (n != null && n > 0) ref.read(appControllerProvider.notifier).addAlert(from.text.trim().toUpperCase(), to.text.trim().toUpperCase(), n, dir);
+              final n = double.tryParse(target.text.trim().replaceAll(',', ''));
+              if (n != null && n > 0) {
+                final ctrl = ref.read(appControllerProvider.notifier);
+                final f = from.text.trim().toUpperCase();
+                final tt = to.text.trim().toUpperCase();
+                if (existing == null) {
+                  ctrl.addAlert(f, tt, n, dir);
+                } else {
+                  ctrl.updateAlert(existing.id, from: f, to: tt, target: n, dir: dir);
+                }
+              }
               Navigator.pop(ctx);
             }, child: Text('SAVE', style: TextStyle(color: t.fg))),
           ],

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/settings.dart';
@@ -149,6 +150,7 @@ class SettingsScreen extends ConsumerWidget {
       title: Text('IMPORT JSON', style: TextStyle(color: t.fg, fontSize: 14)),
       content: TextField(controller: c, maxLines: 8, style: TextStyle(color: t.fg, fontSize: 12), decoration: const InputDecoration(hintText: 'Paste exported JSON here')),
       actions: [
+        TextButton(onPressed: () async { final d = await Clipboard.getData('text/plain'); if (d?.text != null) c.text = d!.text!; }, child: Text('PASTE', style: TextStyle(color: t.z400))),
         TextButton(onPressed: () => Navigator.pop(ctx), child: Text('CANCEL', style: TextStyle(color: t.z500))),
         TextButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: Text('IMPORT', style: TextStyle(color: t.fg))),
       ],

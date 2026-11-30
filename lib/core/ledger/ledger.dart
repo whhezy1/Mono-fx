@@ -43,6 +43,7 @@ String receiptText(ConversionEntry e, AuthUser? user) {
     'RECEIVE   ${flagOf(e.to)} ${e.to} · ${tm.country}',
     '          ${formatValue(e.result, e.to)} ${e.to}',
     line,
+    'LINK      ${deepLinkForEntry(e)}',
     'RATES BY OPEN-ER-API · INDICATIVE ONLY',
     'MONOFX — STRICTLY BLACK & WHITE',
   ]);
@@ -62,6 +63,11 @@ String buildCsv(List<ConversionEntry> entries) {
 }
 
 const appUrl = 'https://monofx.app';
+
+String deepLinkForEntry(ConversionEntry e) {
+  final amount = amountOf(e.raw);
+  return 'monofx://convert?from=${Uri.encodeComponent(e.from)}&to=${Uri.encodeComponent(e.to)}&amount=${Uri.encodeComponent(amount.toString())}';
+}
 
 Uri whatsappUrl(String text) => Uri.parse('https://api.whatsapp.com/send?text=${Uri.encodeComponent(text)}');
 Uri telegramUrl(String text) => Uri.parse('https://t.me/share/url?url=${Uri.encodeComponent(appUrl)}&text=${Uri.encodeComponent(text)}');

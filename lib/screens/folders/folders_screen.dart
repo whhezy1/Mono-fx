@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/models/folder.dart';
 import '../../core/money/money.dart';
 import '../../state/app_controller.dart';
 import '../../theme/mono_theme.dart';
@@ -20,7 +21,7 @@ class FoldersScreen extends ConsumerWidget {
         Row(children: [
           Text('FOLDERS', style: mono.labelSmall?.copyWith(color: t.z500, letterSpacing: 2, fontSize: 10)),
           const Spacer(),
-          TextButton(onPressed: () => _add(context, ref), child: Text('ADD', style: TextStyle(color: t.z400, fontSize: 11))),
+          TextButton(onPressed: () => _editOrAdd(context, ref), child: Text('ADD', style: TextStyle(color: t.z400, fontSize: 11))),
         ]),
         const SizedBox(height: 8),
         if (app.folders.isEmpty)
@@ -40,6 +41,7 @@ class FoldersScreen extends ConsumerWidget {
                     Text(f.name, style: TextStyle(color: t.fg, fontWeight: FontWeight.w600)),
                     Text('${f.entryIds.length} entries · ${formatValue(spent, f.currency)} ${f.currency}${hasBudget ? ' / ${formatValue(f.budget, f.currency)}' : ''}', style: mono.labelSmall?.copyWith(color: t.z500, fontSize: 10)),
                   ])),
+                  IconButton(onPressed: () => _editOrAdd(context, ref, existing: f), icon: Icon(Icons.edit_outlined, color: t.z400, size: 18)),
                   IconButton(onPressed: () => ctrl.deleteFolder(f.id), icon: Icon(Icons.close, color: t.z500, size: 18)),
                 ]),
                 if (hasBudget) ...[
@@ -53,15 +55,15 @@ class FoldersScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _add(BuildContext context, WidgetRef ref) async {
-    final name = TextEditingController();
-    final currency = TextEditingController(text: 'USD');
-    final budget = TextEditingController(text: '0');
+  Future<void> _editOrAdd(BuildContext context, WidgetRef ref, {ExpenseFolder? existing}) async {
+    final name = TextEditingController(text: existing?.name ?? '');
+    final currency = TextEditingController(text: existing?.currency ?? 'USD');
+    final budget = TextEditingController(text: existing != null ? existing.budget.toStringAsFixed(0) : '0');
     final ok = await showDialog<bool>(context: context, builder: (ctx) {
       final t = ctx.mono;
       return AlertDialog(
         backgroundColor: t.bg,
-        title: Text('NEW FOLDER', style: TextStyle(color: t.fg, fontSize: 14)),
+        title: Text(existing == null ? 'NEW FOLDER' : 'EDIT FOLDER', style: TextStyle(color: t.fg, fontSize: 14)),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: name, style: TextStyle(color: t.fg), decoration: const InputDecoration(labelText: 'Name')),
           const SizedBox(height: 8),
@@ -76,7 +78,14 @@ class FoldersScreen extends ConsumerWidget {
       );
     });
     if (ok == true && name.text.trim().isNotEmpty) {
-      ref.read(appControllerProvider.notifier).addFolder(name.text, currency.text.trim().toUpperCase(), double.tryParse(budget.text.trim()) ?? 0);
+      final ctrl = ref.read(appControllerProvider.notifier);
+      final c = currency.text.trim().toUpperCase();
+      final b = double.tryParse(budget.text.trim()) ?? 0;
+      if (existing == null) {
+        ctrl.addFolder(name.text, c, b);
+      } else {
+        ctrl.updateFolder(existing.copyWith(name: name.text.trim(), currency: c, budget: b));
+      }
     }
   }
 }

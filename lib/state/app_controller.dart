@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -272,8 +274,13 @@ class AppController extends StateNotifier<AppState> {
 
   Future<void> refreshRates({bool force = false}) async {
     if (state.refreshing) return;
+    final cached = _readCachedRates();
+    final cacheFresh = cached != null && DateTime.now().millisecondsSinceEpoch - cached.$2 < 10 * 60 * 1000;
+    if (!force && cacheFresh && state.rateStatus == RateStatus.live) {
+      state = state.copyWith(refreshing: false);
+      return;
+    }
     if (state.settings.dataSaver && !force) {
-      final cached = _readCachedRates();
       if (cached != null) {
         state = state.copyWith(rates: {...cached.$1, ..._assetAsRates(state.assetPrices)}, lastUpdated: cached.$2, rateStatus: state.online ? RateStatus.cached : RateStatus.offline);
       }
@@ -734,13 +741,22 @@ class AppController extends StateNotifier<AppState> {
   Future<void> exportHistoryCsv() async {
     if (state.history.isEmpty) { toast('NO HISTORY TO EXPORT'); return; }
     final csv = buildCsv(state.history);
-    await SharePlus.instance.share(ShareParams(text: csv, subject: 'MONO FX History CSV'));
+    try {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/monofx-history-${DateTime.now().millisecondsSinceEpoch}.csv');
+      await file.writeAsString(csv);
+      await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], subject: 'MONO FX History CSV', text: 'MONO FX history export'));
+    } catch (_) {
+      await SharePlus.instance.share(ShareParams(text: csv, subject: 'MONO FX History CSV'));
+    }
   }
 
   Future<void> exportDataJson() async {
     final uid = state.user?.id;
     if (uid == null) return;
     final data = {
+      'app': 'monofx',
+      'version': 1,
       'exportedAt': DateTime.now().toIso8601String(),
       'user': state.user?.toJson(),
       'settings': state.settings.toJson(),
@@ -752,40 +768,53 @@ class AppController extends StateNotifier<AppState> {
       'basket': state.basketTargets,
       'feePct': state.feePct,
     };
-    await SharePlus.instance.share(ShareParams(text: const JsonEncoder.withIndent('  ').convert(data), subject: 'MONO FX Data Export'));
+    final text = const JsonEncoder.withIndent('  ').convert(data);
+    try {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/monofx-export-${DateTime.now().millisecondsSinceEpoch}.json');
+      await file.writeAsString(text);
+      await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], subject: 'MONO FX Data Export', text: 'MONO FX data export'));
+    } catch (_) {
+      await SharePlus.instance.share(ShareParams(text: text, subject: 'MONO FX Data Export'));
+    }
   }
 
   Future<void> importDataJson(String raw) async {
     try {
-      final j = jsonDecode(raw) as Map<String, dynamic>;
-      if (j['settings'] != null) updateSettings(UserSettings.fromJson(j['settings']));
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) { toast('IMPORT FAILED'); return; }
+      final j = Map<String, dynamic>.from(decoded);
+      final version = j['version'];
+      if (version != null && version is! num) { toast('IMPORT FAILED'); return; }
+      if (j['settings'] is Map) updateSettings(UserSettings.fromJson(j['settings']));
       if (j['history'] is List) {
         final history = (j['history'] as List).map(ConversionEntry.fromJson).whereType<ConversionEntry>().take(100).toList();
         state = state.copyWith(history: history);
         _saveUserKey('history', jsonEncode(history.map((e) => e.toJson()).toList()));
       }
       if (j['folders'] is List) {
-        final folders = (j['folders'] as List).map(ExpenseFolder.fromJson).whereType<ExpenseFolder>().toList();
+        final folders = (j['folders'] as List).map(ExpenseFolder.fromJson).whereType<ExpenseFolder>().take(50).toList();
         state = state.copyWith(folders: folders);
         _saveUserKey('folders', jsonEncode(folders.map((e) => e.toJson()).toList()));
       }
       if (j['alerts'] is List) {
-        final alerts = (j['alerts'] as List).map(RateAlert.fromJson).whereType<RateAlert>().toList();
+        final alerts = (j['alerts'] as List).map(RateAlert.fromJson).whereType<RateAlert>().take(20).toList();
         state = state.copyWith(alerts: alerts);
         _saveUserKey('alerts', jsonEncode(alerts.map((e) => e.toJson()).toList()));
       }
       if (j['favs'] is List) {
-        final favs = (j['favs'] as List).whereType<String>().toList();
+        final favs = (j['favs'] as List).whereType<String>().where((c) => c.trim().isNotEmpty).map((c) => c.toUpperCase()).toSet().toList();
         if (favs.isNotEmpty) { state = state.copyWith(favs: favs); _saveUserKey('favs', jsonEncode(favs)); }
       }
       if (j['pairs'] is List) {
-        final pairs = (j['pairs'] as List).map(WatchPair.fromJson).whereType<WatchPair>().toList();
+        final pairs = (j['pairs'] as List).map(WatchPair.fromJson).whereType<WatchPair>().take(20).toList();
         if (pairs.isNotEmpty) { state = state.copyWith(pairs: pairs); _saveUserKey('pairs', jsonEncode(pairs.map((p) => p.toJson()).toList())); }
       }
       if (j['basket'] is List) {
-        final basket = (j['basket'] as List).whereType<String>().toList();
+        final basket = (j['basket'] as List).whereType<String>().where((c) => c.trim().isNotEmpty).map((c) => c.toUpperCase()).toSet().take(10).toList();
         if (basket.isNotEmpty) { state = state.copyWith(basketTargets: basket); _saveUserKey('basket', jsonEncode(basket)); }
       }
+      if (j['feePct'] is num) setFeePct(j['feePct'].toDouble());
       toast('DATA IMPORTED');
     } catch (_) {
       toast('IMPORT FAILED');
@@ -856,6 +885,13 @@ class AppController extends StateNotifier<AppState> {
     state = state.copyWith(alerts: alerts);
     _saveUserKey('alerts', jsonEncode(alerts.map((e) => e.toJson()).toList()));
     toast('ALERT REARMED');
+  }
+
+  void updateAlert(String id, {String? from, String? to, double? target, AlertDirection? dir}) {
+    final alerts = state.alerts.map((a) => a.id == id ? a.copyWith(from: from, to: to, target: target, dir: dir, done: false, ts: DateTime.now().millisecondsSinceEpoch) : a).toList();
+    state = state.copyWith(alerts: alerts);
+    _saveUserKey('alerts', jsonEncode(alerts.map((e) => e.toJson()).toList()));
+    toast('ALERT UPDATED');
   }
 
   void _evaluateAlerts() {
