@@ -36,7 +36,12 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build apk --release
+      - run: flutter build appbundle --release
       - uses: actions/upload-artifact@v4
         with:
           name: mono-fx-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mono-fx-aab
+          path: build/app/outputs/bundle/release/app-release.aab
