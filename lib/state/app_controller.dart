@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:app_links/app_links.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -34,6 +35,7 @@ enum AppView { home, basket, history, alerts, folders, calculator, profile, sett
 class AppState {
   const AppState({
     this.user,
+    this.booting = true,
     this.theme = AppThemeMode.dark,
     this.view = AppView.home,
     this.from = 'USD',
@@ -66,6 +68,7 @@ class AppState {
   });
 
   final AuthUser? user;
+  final bool booting;
   final AppThemeMode theme;
   final AppView view;
   final String from;
@@ -113,6 +116,7 @@ class AppState {
   AppState copyWith({
     AuthUser? user,
     bool clearUser = false,
+    bool? booting,
     AppThemeMode? theme,
     AppView? view,
     String? from,
@@ -144,6 +148,7 @@ class AppState {
   }) {
     return AppState(
       user: clearUser ? null : (user ?? this.user),
+      booting: booting ?? this.booting,
       theme: theme ?? this.theme,
       view: view ?? this.view,
       from: from ?? this.from,
@@ -209,16 +214,30 @@ class AppController extends StateNotifier<AppState> {
   bool _touched = false;
 
   Future<void> _init() async {
-    _prefs = await SharedPreferences.getInstance();
-    _loadTheme();
-    _restoreAuth();
-    _listenConnectivity();
-    _initDeepLinks();
-    await NotificationService.instance.init();
-    await NotificationService.instance.requestPermission();
-    await TtsService.instance.init();
-    final padOpen = _prefs?.getBool(StorageKeys.padOpen);
-    if (padOpen != null) state = state.copyWith(padOpen: padOpen);
+    try {
+      _prefs = await SharedPreferences.getInstance();
+      _loadTheme();
+      _restoreAuth();
+      _listenConnectivity();
+      unawaited(_initDeepLinks());
+      final padOpen = _prefs?.getBool(StorageKeys.padOpen);
+      if (padOpen != null) state = state.copyWith(padOpen: padOpen);
+    } catch (e, st) {
+      debugPrint('MONO FX boot error: $e\n$st');
+    } finally {
+      if (mounted) state = state.copyWith(booting: false);
+    }
+    try {
+      await NotificationService.instance.init();
+      await NotificationService.instance.requestPermission();
+    } catch (e, st) {
+      debugPrint('MONO FX notification init skipped: $e\n$st');
+    }
+    try {
+      await TtsService.instance.init();
+    } catch (e, st) {
+      debugPrint('MONO FX TTS init skipped: $e\n$st');
+    }
     await refreshRates();
     if (!state.settings.dataSaver) await refreshAssets();
   }
@@ -509,43 +528,39 @@ class AppController extends StateNotifier<AppState> {
 
   String? signIn(String email, String pass) {
     final r = _auth.signIn(email, pass);
-    if (r.user != null) {
-      state = state.copyWith(user: r.user, view: AppView.home);
-      _loadUserData(r.user!.id);
-      _persistAuth();
-    }
+    if (r.user != null) _enterUser(r.user!);
     return r.error;
   }
 
   String? signUp(String name, String email, String pass) {
     final r = _auth.signUp(name, email, pass);
-    if (r.user != null) {
-      state = state.copyWith(user: r.user, view: AppView.home);
-      _loadUserData(r.user!.id);
-      _persistAuth();
-    }
+    if (r.user != null) _enterUser(r.user!);
     return r.error;
   }
 
-  void demo() {
-    final user = _auth.signInDemo();
-    state = state.copyWith(user: user, view: AppView.home);
-    _loadUserData(user.id);
-    _persistAuth();
-  }
+  void demo() => _enterUser(_auth.signInDemo());
 
   void guest() {
     final user = guestUser();
     _auth.sessionId = guestId;
-    state = state.copyWith(user: user, view: AppView.home);
-    _loadUserData(user.id);
+    _enterUser(user);
+  }
+
+  void _enterUser(AuthUser user) {
+    try {
+      _loadUserData(user.id);
+    } catch (e, st) {
+      debugPrint('MONO FX user data load skipped: $e\n$st');
+    }
+    if (!mounted) return;
+    state = state.copyWith(user: user, view: AppView.home, booting: false);
     _persistAuth();
   }
 
   void signOut() {
     _auth.signOut();
     _persistAuth();
-    state = AppState(theme: state.theme, rates: state.rates, rateStatus: state.rateStatus, lastUpdated: state.lastUpdated, online: state.online, assetPrices: state.assetPrices, chartPoints: state.chartPoints);
+    state = AppState(booting: false, theme: state.theme, rates: state.rates, rateStatus: state.rateStatus, lastUpdated: state.lastUpdated, online: state.online, assetPrices: state.assetPrices, chartPoints: state.chartPoints);
   }
 
   // --- User data ---

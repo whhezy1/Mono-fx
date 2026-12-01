@@ -30,7 +30,38 @@ class MonoFxApp extends ConsumerWidget {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: app.user == null ? const AuthScreen() : (app.locked ? const PinLockScreen() : const AppShell()),
+      home: app.booting
+          ? const BootScreen()
+          : (app.user == null ? const AuthScreen() : (app.locked ? const PinLockScreen() : const AppShell())),
+    );
+  }
+}
+
+class BootScreen extends StatelessWidget {
+  const BootScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.mono;
+    return Scaffold(
+      backgroundColor: t.bg,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'MONO FX',
+              style: TextStyle(color: t.fg, fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: 4),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: 120,
+              height: 2,
+              child: DecoratedBox(decoration: BoxDecoration(color: t.line)),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
