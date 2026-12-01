@@ -51,7 +51,7 @@ flutter run
 - App name: **MONO FX**
 - Android package: `com.whhezy1.fx`
 - iOS bundle id: `com.whhezy1.fx`
-- Version: `pubspec.yaml` → `version: 0.1.0` (`versionName+versionCode` for Android/iOS)
+- Version: `pubspec.yaml` → `version: 1.0.0+1` (`versionName+versionCode` for Android/iOS)
 
 Package/bundle ID is set to `com.whhezy1.fx`. Keep this stable after release.
 
