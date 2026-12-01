@@ -21,14 +21,15 @@ class ProfileScreen extends ConsumerWidget {
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(color: t.panel, borderRadius: BorderRadius.circular(28), border: Border.all(color: t.line)),
           child: Row(children: [
-            CircleAvatar(radius: 28, backgroundColor: t.fg, child: Text(initialsOf(user?.name ?? 'Guest'), style: TextStyle(color: t.bg, fontWeight: FontWeight.w700))),
-            const SizedBox(width: 14),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(user?.name ?? 'Guest', style: TextStyle(color: t.fg, fontSize: 20, fontWeight: FontWeight.w700)),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              CircleAvatar(radius: 28, backgroundColor: t.fg, child: Text(initialsOf(user?.name ?? 'Guest'), style: TextStyle(color: t.bg, fontWeight: FontWeight.w700))),
+              const SizedBox(height: 4),
+              Text(user?.name ?? 'Guest', style: TextStyle(color: t.fg, fontSize: 16, fontWeight: FontWeight.w700)),
               Text(user?.email ?? '', style: mono.labelSmall?.copyWith(color: t.z500, fontSize: 10)),
-            ])),
+            ]),
+            const Spacer(),
             if (user != null && user.id != guestId)
-              IconButton(onPressed: () => _edit(context, ref), icon: Icon(Icons.edit_outlined, color: t.z400)),
+              IconButton(onPressed: () => _signOut(context, ref), icon: Icon(Icons.logout_outlined, color: t.z400)),
           ]),
         ),
         const SizedBox(height: 16),
@@ -42,29 +43,19 @@ class ProfileScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _edit(BuildContext context, WidgetRef ref) async {
-    final user = ref.read(appControllerProvider).user;
-    if (user == null) return;
-    final name = TextEditingController(text: user.name);
-    final email = TextEditingController(text: user.email);
+  Future<void> _signOut(BuildContext context, WidgetRef ref) async {
     final t = context.mono;
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       backgroundColor: t.bg,
-      title: Text('EDIT ACCOUNT', style: TextStyle(color: t.fg, fontSize: 14)),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: name, style: TextStyle(color: t.fg), decoration: const InputDecoration(labelText: 'Name')),
-        const SizedBox(height: 8),
-        TextField(controller: email, style: TextStyle(color: t.fg), decoration: const InputDecoration(labelText: 'Email')),
-      ]),
+      title: Text('SIGN OUT', style: TextStyle(color: t.fg, fontSize: 14)),
+      content: Text('Are you sure you want to sign out?', style: context.monoText.labelSmall?.copyWith(color: t.z400)),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('CANCEL', style: TextStyle(color: t.z500))),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('SAVE', style: TextStyle(color: t.fg))),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('SIGN OUT', style: TextStyle(color: t.fg))),
       ],
     ));
-    if (ok == true) {
-      final err = ref.read(appControllerProvider.notifier).updateAccount(name: name.text, email: email.text);
-      if (err != null) ref.read(appControllerProvider.notifier).toast(err);
-    }
+    if (ok != true) return;
+    ref.read(appControllerProvider.notifier).signOut();
   }
 
   Widget _stat(BuildContext context, String label, String value) {

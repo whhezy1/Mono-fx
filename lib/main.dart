@@ -30,7 +30,7 @@ Future<void> main() async {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
-            'SOMETHING WENT WRONG\n${details.exceptionAsString()}',
+            'ERROR\n${details.exceptionAsString().split('\n').first}',
             textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.black, fontSize: 14, height: 1.5),
           ),

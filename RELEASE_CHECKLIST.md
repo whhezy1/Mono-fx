@@ -2,7 +2,7 @@
 
 ## Automated / done in repo
 - [x] App name: MONO FX
-- [x] Version: `1.2.0+3` (`pubspec.yaml`)
+- [x] Version: `1.3.0+4` (`pubspec.yaml`)
 - [x] Android package/app label: `com.whhezy1.fx` / `MONO FX`
 - [x] iOS bundle id/display name: `com.whhezy1.fx` / `MONO FX`
 - [x] Launcher icon + splash generated from `assets/icon.png`
