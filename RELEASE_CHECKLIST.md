@@ -3,17 +3,17 @@
 ## Automated / done in repo
 - [x] App name: MONO FX
 - [x] Version: `1.0.0+1` (`pubspec.yaml`)
-- [x] Android package/app label: `com.monofx.app` / `MONO FX`
-- [x] iOS bundle id/display name: `com.monofx.app` / `MONO FX`
+- [x] Android package/app label: `com.whhezy1.fx` / `MONO FX`
+- [x] iOS bundle id/display name: `com.whhezy1.fx` / `MONO FX`
 - [x] Launcher icon + splash generated from `assets/icon.png`
 - [x] Android release signing config reads `android/key.properties` (debug fallback for local builds)
 - [x] Deep link scheme: `monofx://convert`
 - [x] Permissions declared: INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS, RECORD_AUDIO
 - [x] CI workflow: analyze, test, build APK artifact
+- [x] Final app identity: `com.whhezy1.fx` across Android/iOS
 - [x] Local verification: `flutter analyze` clean, `flutter test` passing
 
 ## Manual - required before store release
-- [ ] **Final app identity**: change `com.monofx.app` to your own unique ID in Android (`android/app/build.gradle.kts`, Kotlin package), iOS (Xcode bundle identifier), and deep-link host if needed.
 - [ ] **Android signing**: generate upload keystore and create `android/key.properties` from `android/key.properties.example`. Never commit keystore/passwords.
   ```bash
   keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload

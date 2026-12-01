@@ -49,11 +49,11 @@ flutter run
 ### 2) App identity (already configured)
 
 - App name: **MONO FX**
-- Android package: `com.monofx.app`
-- iOS bundle id: `com.monofx.app`
+- Android package: `com.whhezy1.fx`
+- iOS bundle id: `com.whhezy1.fx`
 - Version: `pubspec.yaml` → `version: 0.1.0` (`versionName+versionCode` for Android/iOS)
 
-Before publishing, change the package/bundle ID to your own unique ID.
+Package/bundle ID is set to `com.whhezy1.fx`. Keep this stable after release.
 
 ### 3) Android APK (install directly on device)
 

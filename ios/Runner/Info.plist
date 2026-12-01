@@ -55,7 +55,7 @@
 				<key>CFBundleTypeRole</key>
 				<string>Editor</string>
 				<key>CFBundleURLName</key>
-				<string>com.monofx.app</string>
+				<string>com.whhezy1.fx</string>
 				<key>CFBundleURLSchemes</key>
 				<array>
 					<string>monofx</string>
