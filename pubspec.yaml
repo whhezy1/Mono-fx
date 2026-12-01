@@ -1,7 +1,7 @@
 name: mono_fx
 description: "MONO FX - a strict monochrome currency console."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.10.1
@@ -27,6 +27,7 @@ dependencies:
   shared_preferences: ^2.5.3
   speech_to_text: ^7.0.0
   url_launcher: ^6.3.1
+  local_auth: ^3.0.2
 
 dev_dependencies:
   flutter_test:

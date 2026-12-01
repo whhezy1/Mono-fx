@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/auth/auth.dart';
 import '../../state/app_controller.dart';
 import '../../theme/mono_theme.dart';
+import '../../widgets/security/biometric_dialogs.dart';
 import '../alerts/alerts_screen.dart';
 import '../basket/basket_screen.dart';
 import '../calculator/calculator_screen.dart';
@@ -13,11 +14,85 @@ import '../home/home_screen.dart';
 import '../profile/profile_screen.dart';
 import '../settings/settings_screen.dart';
 
-class AppShell extends ConsumerWidget {
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  bool _handlingOptIn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowOptIn());
+  }
+
+  Future<void> _maybeShowOptIn() async {
+    if (_handlingOptIn || !mounted) return;
+    final ctrl = ref.read(appControllerProvider.notifier);
+    if (!ref.read(appControllerProvider).biometricOptInPending) return;
+    _handlingOptIn = true;
+
+    final available = await ctrl.biometricsAvailable();
+    if (!available || !mounted) {
+      ctrl.clearBiometricOptInPending();
+      _handlingOptIn = false;
+      return;
+    }
+    final types = await ctrl.availableBiometrics();
+    if (!mounted) {
+      _handlingOptIn = false;
+      return;
+    }
+    final label = ctrl.biometricLabel(types);
+    final accepted = await askBiometricOptIn(context, label);
+    if (!mounted) {
+      _handlingOptIn = false;
+      return;
+    }
+    if (accepted != true) {
+      ctrl.declineBiometric();
+      _handlingOptIn = false;
+      return;
+    }
+
+    final settings = ref.read(appControllerProvider).settings;
+    if (!settings.passcodeOn || settings.passcodeHash == null) {
+      final pin = await askForPin(context, title: 'SET 4-DIGIT PIN FALLBACK');
+      if (pin == null || !mounted) {
+        ctrl.declineBiometric();
+        _handlingOptIn = false;
+        return;
+      }
+      ctrl.setPasscode(pin);
+    }
+
+    final verified = await ctrl.authenticateBiometric();
+    if (!mounted) {
+      _handlingOptIn = false;
+      return;
+    }
+    if (!verified) {
+      ctrl.toast('BIOMETRIC NOT VERIFIED');
+      ctrl.declineBiometric();
+      _handlingOptIn = false;
+      return;
+    }
+    ctrl.enableBiometric();
+    _handlingOptIn = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<bool>(
+      appControllerProvider.select((s) => s.biometricOptInPending),
+      (_, next) {
+        if (next) WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowOptIn());
+      },
+    );
     final app = ref.watch(appControllerProvider);
     final ctrl = ref.read(appControllerProvider.notifier);
     final t = context.mono;

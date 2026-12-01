@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/settings.dart';
 import '../../state/app_controller.dart';
 import '../../theme/mono_theme.dart';
+import '../../widgets/security/biometric_dialogs.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -41,7 +42,16 @@ class SettingsScreen extends ConsumerWidget {
               child: Text(s.passcodeOn ? 'DISABLE' : 'SET PIN', style: TextStyle(color: t.z400)),
             ),
           ),
-          if (s.passcodeOn)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('Biometric unlock', style: TextStyle(color: t.fg, fontSize: 14)),
+            subtitle: Text(s.biometricOn ? 'Enabled' : 'Disabled', style: mono.labelSmall?.copyWith(color: t.z500, fontSize: 10)),
+            trailing: TextButton(
+              onPressed: () => s.biometricOn ? ctrl.disableBiometric() : _enableBiometric(context, ref),
+              child: Text(s.biometricOn ? 'DISABLE' : 'ENABLE', style: TextStyle(color: t.z400)),
+            ),
+          ),
+          if (s.passcodeOn || s.biometricOn)
             ListTile(contentPadding: EdgeInsets.zero, title: Text('Lock now', style: TextStyle(color: t.fg, fontSize: 14)), onTap: ctrl.lock),
         ]),
         _card(context, 'REGIONAL & PRECISION', [
@@ -166,6 +176,32 @@ class SettingsScreen extends ConsumerWidget {
       ],
     ));
     if (raw != null && raw.isNotEmpty) await ref.read(appControllerProvider.notifier).importDataJson(raw);
+  }
+
+  Future<void> _enableBiometric(BuildContext context, WidgetRef ref) async {
+    final ctrl = ref.read(appControllerProvider.notifier);
+    if (!await ctrl.biometricsAvailable()) {
+      ctrl.toast('BIOMETRIC NOT AVAILABLE');
+      return;
+    }
+    final types = await ctrl.availableBiometrics();
+    if (!context.mounted) return;
+    final accepted = await askBiometricOptIn(context, ctrl.biometricLabel(types));
+    if (accepted != true || !context.mounted) return;
+
+    final settings = ref.read(appControllerProvider).settings;
+    if (!settings.passcodeOn || settings.passcodeHash == null) {
+      final pin = await askForPin(context, title: 'SET 4-DIGIT PIN FALLBACK');
+      if (pin == null || !context.mounted) return;
+      ctrl.setPasscode(pin);
+    }
+    final verified = await ctrl.authenticateBiometric();
+    if (!context.mounted) return;
+    if (!verified) {
+      ctrl.toast('BIOMETRIC NOT VERIFIED');
+      return;
+    }
+    ctrl.enableBiometric();
   }
 
   Future<void> _setPin(BuildContext context, WidgetRef ref) async {

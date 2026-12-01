@@ -49,6 +49,8 @@
 		<string>MONO FX uses the microphone for voice amount input.</string>
 		<key>NSSpeechRecognitionUsageDescription</key>
 		<string>MONO FX uses speech recognition to enter amounts by voice.</string>
+		<key>NSFaceIDUsageDescription</key>
+		<string>MONO FX uses Face ID to unlock your account.</string>
 		<key>CFBundleURLTypes</key>
 		<array>
 			<dict>

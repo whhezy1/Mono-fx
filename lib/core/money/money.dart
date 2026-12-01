@@ -7,7 +7,7 @@ import '../constants/currency_data.dart';
 enum PrecisionPref { auto, d2, d4, d6 }
 
 class FormatConfig {
-  const FormatConfig({this.locale = 'en-US', this.precision = PrecisionPref.auto});
+  const FormatConfig({this.locale = 'en_US', this.precision = PrecisionPref.auto});
 
   final String locale;
   final PrecisionPref precision;

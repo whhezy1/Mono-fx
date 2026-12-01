@@ -2,11 +2,17 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart';
 
 import 'app.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await initializeDateFormatting('en_US');
+  await initializeDateFormatting('de_DE');
+  Intl.defaultLocale = 'en_US';
 
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
@@ -19,7 +25,7 @@ void main() {
   ErrorWidget.builder = (details) => Material(
     color: Colors.white,
     child: Directionality(
-      textDirection: TextDirection.ltr,
+      textDirection: ui.TextDirection.ltr,
       child: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),

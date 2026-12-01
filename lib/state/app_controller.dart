@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:local_auth/local_auth.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -65,6 +66,7 @@ class AppState {
     this.chartLoading = false,
     this.chartEstimated = false,
     this.locked = false,
+    this.biometricOptInPending = false,
   });
 
   final AuthUser? user;
@@ -95,6 +97,7 @@ class AppState {
   final bool chartLoading;
   final bool chartEstimated;
   final bool locked;
+  final bool biometricOptInPending;
 
   double? get rate {
     final base = crossRate(rates, from, to);
@@ -145,6 +148,7 @@ class AppState {
     bool? chartLoading,
     bool? chartEstimated,
     bool? locked,
+    bool? biometricOptInPending,
   }) {
     return AppState(
       user: clearUser ? null : (user ?? this.user),
@@ -175,6 +179,7 @@ class AppState {
       chartLoading: chartLoading ?? this.chartLoading,
       chartEstimated: chartEstimated ?? this.chartEstimated,
       locked: locked ?? this.locked,
+      biometricOptInPending: biometricOptInPending ?? this.biometricOptInPending,
     );
   }
 }
@@ -209,6 +214,7 @@ class AppController extends StateNotifier<AppState> {
   StreamSubscription<List<ConnectivityResult>>? _connSub;
   StreamSubscription<Uri>? _linkSub;
   final _appLinks = AppLinks();
+  final _localAuth = LocalAuthentication();
   Timer? _logTimer;
   Timer? _revealTimer;
   bool _touched = false;
@@ -528,13 +534,13 @@ class AppController extends StateNotifier<AppState> {
 
   String? signIn(String email, String pass) {
     final r = _auth.signIn(email, pass);
-    if (r.user != null) _enterUser(r.user!);
+    if (r.user != null) _enterUser(r.user!, emailFlow: true);
     return r.error;
   }
 
   String? signUp(String name, String email, String pass) {
     final r = _auth.signUp(name, email, pass);
-    if (r.user != null) _enterUser(r.user!);
+    if (r.user != null) _enterUser(r.user!, emailFlow: true);
     return r.error;
   }
 
@@ -546,7 +552,7 @@ class AppController extends StateNotifier<AppState> {
     _enterUser(user);
   }
 
-  void _enterUser(AuthUser user) {
+  void _enterUser(AuthUser user, {bool emailFlow = false}) {
     try {
       _loadUserData(user.id);
     } catch (e, st) {
@@ -555,6 +561,76 @@ class AppController extends StateNotifier<AppState> {
     if (!mounted) return;
     state = state.copyWith(user: user, view: AppView.home, booting: false);
     _persistAuth();
+    if (emailFlow && !state.settings.biometricOn && !state.settings.biometricPrompted) {
+      unawaited(_prepareBiometricOptIn(user.id));
+    }
+  }
+
+  // --- Biometric unlock ---
+  Future<bool> biometricsAvailable() async {
+    try {
+      return await _localAuth.isDeviceSupported() && await _localAuth.canCheckBiometrics;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<List<BiometricType>> availableBiometrics() async {
+    try {
+      return await _localAuth.getAvailableBiometrics();
+    } catch (_) {
+      return <BiometricType>[];
+    }
+  }
+
+  String biometricLabel(List<BiometricType> types) {
+    if (types.contains(BiometricType.face)) return 'FACE ID';
+    if (types.contains(BiometricType.fingerprint)) return 'FINGERPRINT';
+    return 'BIOMETRIC';
+  }
+
+  Future<bool> authenticateBiometric() async {
+    try {
+      return await _localAuth.authenticate(
+        localizedReason: 'Unlock MONO FX',
+        biometricOnly: true,
+        persistAcrossBackgrounding: true,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _prepareBiometricOptIn(String userId) async {
+    if (!await biometricsAvailable()) return;
+    if (!mounted || state.user?.id != userId) return;
+    if (state.settings.biometricOn || state.settings.biometricPrompted) return;
+    state = state.copyWith(biometricOptInPending: true);
+  }
+
+  void unlockWithBiometric() {
+    if (mounted) state = state.copyWith(locked: false, biometricOptInPending: false);
+  }
+
+  void enableBiometric() {
+    updateSettings(state.settings.copyWith(biometricOn: true, biometricPrompted: true));
+    state = state.copyWith(biometricOptInPending: false, locked: false);
+    toast('BIOMETRIC UNLOCK ON');
+  }
+
+  void declineBiometric() {
+    updateSettings(state.settings.copyWith(biometricOn: false, biometricPrompted: true));
+    state = state.copyWith(biometricOptInPending: false);
+  }
+
+  void disableBiometric() {
+    updateSettings(state.settings.copyWith(biometricOn: false, biometricPrompted: true));
+    state = state.copyWith(biometricOptInPending: false);
+    toast('BIOMETRIC UNLOCK OFF');
+  }
+
+  void clearBiometricOptInPending() {
+    state = state.copyWith(biometricOptInPending: false);
   }
 
   void signOut() {
@@ -596,7 +672,8 @@ class AppController extends StateNotifier<AppState> {
         PrecisionPrefSetting.d6 => PrecisionPref.d6,
       },
     );
-    state = state.copyWith(settings: settings, history: history, folders: folders, alerts: alerts, favs: favs, pairs: pairs, basketTargets: basket, feePct: fee ?? 0, amountsRevealed: false, locked: settings.passcodeOn && settings.passcodeHash != null);
+    final shouldLock = settings.biometricOn || (settings.passcodeOn && settings.passcodeHash != null);
+    state = state.copyWith(settings: settings, history: history, folders: folders, alerts: alerts, favs: favs, pairs: pairs, basketTargets: basket, feePct: fee ?? 0, amountsRevealed: false, locked: shouldLock, biometricOptInPending: false);
   }
 
   void _saveUserKey(String key, Object value) {

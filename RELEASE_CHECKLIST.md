@@ -2,14 +2,15 @@
 
 ## Automated / done in repo
 - [x] App name: MONO FX
-- [x] Version: `1.0.0+1` (`pubspec.yaml`)
+- [x] Version: `1.1.0+2` (`pubspec.yaml`)
 - [x] Android package/app label: `com.whhezy1.fx` / `MONO FX`
 - [x] iOS bundle id/display name: `com.whhezy1.fx` / `MONO FX`
 - [x] Launcher icon + splash generated from `assets/icon.png`
 - [x] Android release signing config reads `android/key.properties` (debug fallback for local builds)
 - [x] Deep link scheme: `monofx://convert`
-- [x] Permissions declared: INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS, RECORD_AUDIO
-- [x] CI workflow: analyze, test, build APK artifact
+- [x] Permissions declared: INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS, RECORD_AUDIO, USE_BIOMETRIC
+- [x] iOS usage strings: microphone, speech recognition, Face ID
+- [x] CI workflow: analyze, test, build debug APK, release APK and AAB artifacts
 - [x] Final app identity: `com.whhezy1.fx` across Android/iOS
 - [x] Local verification: `flutter analyze` clean, `flutter test` passing
 
@@ -29,6 +30,7 @@
   - [ ] PDF/share/clipboard/file import-export
   - [ ] Deep link: `monofx://convert?from=USD&to=EUR&amount=100`
   - [ ] PIN lock, account reset/delete, data import validation
+  - [ ] Biometric opt-in after email sign-in, fingerprint/Face ID unlock, PIN fallback, future-launch lock
   - [ ] Accessibility/font scaling/reduce motion/safe areas
 - [ ] **Store listings**: screenshots, description, privacy policy, support URL, content rating, data safety/privacy labels.
 - [ ] **Upload**: Play Console `.aab`, App Store Connect/TestFlight archive.
