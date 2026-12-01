@@ -2,7 +2,7 @@
 
 ## Automated / done in repo
 - [x] App name: MONO FX
-- [x] Version: `1.1.0+2` (`pubspec.yaml`)
+- [x] Version: `1.2.0+3` (`pubspec.yaml`)
 - [x] Android package/app label: `com.whhezy1.fx` / `MONO FX`
 - [x] iOS bundle id/display name: `com.whhezy1.fx` / `MONO FX`
 - [x] Launcher icon + splash generated from `assets/icon.png`
@@ -23,13 +23,13 @@
 - [ ] **iOS signing** (macOS): open `ios/Runner.xcworkspace` in Xcode, set Team, provisioning, capabilities, then Archive/Distribute.
 - [ ] **Real-device QA**:
   - [ ] Install APK/TestFlight build on physical devices
-  - [ ] Live rates refresh, offline/cached/fallback behavior
+  - [ ] Live rates refresh (10s interval); no offline/cached/fallback — app requires live data
   - [ ] Rate alerts trigger + OS notification permission/behavior
   - [ ] Voice input mic permission and recognition
   - [ ] TTS "Speak results"
   - [ ] PDF/share/clipboard/file import-export
   - [ ] Deep link: `monofx://convert?from=USD&to=EUR&amount=100`
-  - [ ] PIN lock, account reset/delete, data import validation
+  - [ ] PIN lock, account reset/delete
   - [ ] Biometric opt-in after email sign-in, fingerprint/Face ID unlock, PIN fallback, future-launch lock
   - [ ] Accessibility/font scaling/reduce motion/safe areas
 - [ ] **Store listings**: screenshots, description, privacy policy, support URL, content rating, data safety/privacy labels.

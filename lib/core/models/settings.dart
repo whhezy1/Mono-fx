@@ -17,7 +17,6 @@ class UserSettings {
     this.precision = PrecisionPrefSetting.auto,
     this.manualRate = false,
     this.manualRates = const <String, String>{},
-    this.dataSaver = false,
     this.biometricOn = false,
     this.biometricPrompted = false,
   });
@@ -33,7 +32,6 @@ class UserSettings {
   final PrecisionPrefSetting precision;
   final bool manualRate;
   final Map<String, String> manualRates;
-  final bool dataSaver;
   final bool biometricOn;
   final bool biometricPrompted;
 
@@ -58,7 +56,6 @@ class UserSettings {
     PrecisionPrefSetting? precision,
     bool? manualRate,
     Map<String, String>? manualRates,
-    bool? dataSaver,
     bool? biometricOn,
     bool? biometricPrompted,
   }) {
@@ -74,7 +71,6 @@ class UserSettings {
       precision: precision ?? this.precision,
       manualRate: manualRate ?? this.manualRate,
       manualRates: manualRates ?? this.manualRates,
-      dataSaver: dataSaver ?? this.dataSaver,
       biometricOn: biometricOn ?? this.biometricOn,
       biometricPrompted: biometricPrompted ?? this.biometricPrompted,
     );
@@ -97,7 +93,6 @@ class UserSettings {
         },
         'manualRate': manualRate,
         'manualRates': manualRates,
-        'dataSaver': dataSaver,
         'biometricOn': biometricOn,
         'biometricPrompted': biometricPrompted,
       };
@@ -135,7 +130,6 @@ class UserSettings {
       manualRates: manualRatesRaw is Map
           ? manualRatesRaw.map((k, v) => MapEntry('$k', '$v'))
           : const <String, String>{},
-      dataSaver: p['dataSaver'] == true,
       biometricOn: p['biometricOn'] == true,
       biometricPrompted: p['biometricPrompted'] == true,
     );

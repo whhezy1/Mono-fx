@@ -59,7 +59,6 @@ class SettingsScreen extends ConsumerWidget {
           _pick<PrecisionPrefSetting>(context, 'Precision', s.precision, PrecisionPrefSetting.values, (v) => switch (v) { PrecisionPrefSetting.auto => 'AUTO', PrecisionPrefSetting.d2 => '2', PrecisionPrefSetting.d4 => '4', PrecisionPrefSetting.d6 => '6' }, (v) => ctrl.updateSettings(s.copyWith(precision: v))),
         ]),
         _card(context, 'RATES & DATA', [
-          _toggle(context, 'Data saver', s.dataSaver, (v) => ctrl.updateSettings(s.copyWith(dataSaver: v))),
           _toggle(context, 'Manual rate override', s.manualRate, (v) => ctrl.updateSettings(s.copyWith(manualRate: v))),
           if (s.manualRate)
             ListTile(

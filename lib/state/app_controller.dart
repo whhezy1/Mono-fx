@@ -245,7 +245,7 @@ class AppController extends StateNotifier<AppState> {
       debugPrint('MONO FX TTS init skipped: $e\n$st');
     }
     await refreshRates();
-    if (!state.settings.dataSaver) await refreshAssets();
+    await refreshAssets();
   }
 
   void _loadTheme() {
@@ -302,7 +302,7 @@ class AppController extends StateNotifier<AppState> {
     _connSub = Connectivity().onConnectivityChanged.listen((results) {
       final online = !results.contains(ConnectivityResult.none);
       state = state.copyWith(online: online, rateStatus: online ? state.rateStatus : (state.rateStatus == RateStatus.live ? RateStatus.offline : state.rateStatus));
-      if (online && !state.settings.dataSaver) {
+      if (online) {
         refreshRates();
         refreshAssets();
       }
@@ -340,7 +340,7 @@ class AppController extends StateNotifier<AppState> {
       state = state.copyWith(refreshing: false);
       return;
     }
-    if (state.settings.dataSaver && !force) {
+    if (!force) {
       if (cached != null) {
         state = state.copyWith(rates: {...cached.$1, ..._assetAsRates(state.assetPrices)}, lastUpdated: cached.$2, rateStatus: state.online ? RateStatus.cached : RateStatus.offline);
       }
@@ -391,7 +391,6 @@ class AppController extends StateNotifier<AppState> {
   }
 
   Future<void> refreshAssets({bool force = false}) async {
-    if (state.settings.dataSaver && !force) return;
     try {
       final prices = <String, double>{};
       final cg = await http.get(Uri.parse('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd')).timeout(const Duration(seconds: 6));
@@ -441,11 +440,6 @@ class AppController extends StateNotifier<AppState> {
   }
 
   Future<void> fetchChart({bool force = false}) async {
-    if (state.settings.dataSaver && !force) {
-      final r = crossRate(state.rates, state.from, state.to);
-      if (r != null) state = state.copyWith(chartPoints: syntheticHistory(state.from, state.to, r), chartLoading: false, chartEstimated: true);
-      return;
-    }
     final from = state.from;
     final to = state.to;
     final rate = crossRate(state.rates, from, to);
